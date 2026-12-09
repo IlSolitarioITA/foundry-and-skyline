@@ -1,19 +1,27 @@
 import { useState } from 'react';
-import { Activity, Building2, Compass, Settings } from 'lucide-react';
+import { Activity, Building2, Compass, Eye, Map as MapIcon, Settings } from 'lucide-react';
 import { GAME_CONFIG } from '../config/gameConfig';
+import { useGameStore } from '../store/useGameStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { GraphicsSettingsModal } from './GraphicsSettingsModal';
+import { NodeTargetTooltip } from './NodeTargetTooltip';
 import { StatsOverlay } from './StatsOverlay';
 
 /**
  * HUD Desktop pulito stile Cities: Skylines:
- * barra superiore sottile, monitor FPS/Draw Calls e accesso rapido alle Impostazioni Grafiche.
+ * barra superiore sottile, toggle Doppia Telecamera (V), mirino 1ª persona,
+ * tooltip nodi risorse, monitor FPS/Draw Calls e Impostazioni Grafiche.
  */
 export function GameHUD() {
   const [settingsOpen, setSettingsOpen] = useState(false);
+
   const showStats = useSettingsStore((s) => s.showStats);
   const setShowStats = useSettingsStore((s) => s.setShowStats);
   const preset = useSettingsStore((s) => s.preset);
+
+  const cameraMode = useGameStore((s) => s.cameraMode);
+  const pointerLocked = useGameStore((s) => s.pointerLocked);
+  const toggleCameraMode = useGameStore((s) => s.toggleCameraMode);
 
   const presetLabel =
     preset === 'ultra'
@@ -23,6 +31,8 @@ export function GameHUD() {
         : preset === 'medium'
           ? 'Medio'
           : 'Custom';
+
+  const isFirstPerson = cameraMode === 'first_person';
 
   return (
     <>
@@ -51,6 +61,28 @@ export function GameHUD() {
         </div>
 
         <div className="flex items-center gap-2">
+          {/* Toggle Doppia Telecamera */}
+          <button
+            type="button"
+            onClick={toggleCameraMode}
+            className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition ${
+              isFirstPerson
+                ? 'border-sky-400/70 bg-sky-500/20 text-sky-200 hover:bg-sky-500/30'
+                : 'border-slate-700/80 bg-slate-900/80 text-slate-200 hover:border-sky-500/60 hover:bg-slate-800'
+            }`}
+            title="Cambia telecamera (tasto V)"
+          >
+            {isFirstPerson ? (
+              <Eye className="h-3.5 w-3.5 text-sky-300" />
+            ) : (
+              <MapIcon className="h-3.5 w-3.5 text-sky-400" />
+            )}
+            <span>{isFirstPerson ? '1ª Persona' : 'Strategica'}</span>
+            <kbd className="rounded bg-slate-800 px-1.5 py-0.2 font-mono text-[10px] text-slate-300">
+              V
+            </kbd>
+          </button>
+
           <button
             type="button"
             onClick={() => setShowStats(!showStats)}
@@ -82,15 +114,52 @@ export function GameHUD() {
       {/* Monitor FPS / Draw Calls / Triangoli */}
       <StatsOverlay />
 
-      {/* Suggerimento controlli camera provvisori in basso a sinistra */}
+      {/* Mirino minimalista e badge discreto in 1ª Persona */}
+      {isFirstPerson && (
+        <>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed top-1/2 left-1/2 z-20 -translate-x-1/2 -translate-y-1/2"
+          >
+            <div className="relative flex h-5 w-5 items-center justify-center">
+              <div className="h-1 w-1 rounded-full bg-white shadow-[0_0_4px_rgba(0,0,0,0.9)]" />
+              <div className="absolute h-4 w-4 rounded-full border border-white/55 shadow-[0_0_6px_rgba(0,0,0,0.65)]" />
+            </div>
+          </div>
+
+          <div className="pointer-events-none fixed top-14 left-1/2 z-20 -translate-x-1/2 rounded-full border border-slate-700/70 bg-slate-950/70 px-4 py-1 text-[11px] text-slate-200 shadow-lg backdrop-blur-md">
+            Premi <strong className="font-semibold text-sky-300">V</strong> per tornare in visuale
+            Strategica · <strong className="font-semibold text-slate-100">ESC</strong> per sbloccare
+            il cursore
+            {!pointerLocked && (
+              <span className="ml-2 text-amber-300">· Clicca sulla scena per guardare attorno</span>
+            )}
+          </div>
+        </>
+      )}
+
+      {/* Tooltip nodo risorsa mirato */}
+      <NodeTargetTooltip />
+
+      {/* Suggerimento controlli camera in basso a sinistra */}
       <footer className="pointer-events-none fixed bottom-3 left-4 z-20 flex items-center gap-2 rounded-lg border border-slate-700/60 bg-slate-950/65 px-3 py-1.5 text-[11px] text-slate-300 backdrop-blur-md">
         <Compass className="h-3.5 w-3.5 text-sky-400" />
-        <span>
-          <strong className="font-medium text-slate-100">Trascina Sx:</strong> Orbita ·{' '}
-          <strong className="font-medium text-slate-100">Dx / WASD:</strong> Muovi ·{' '}
-          <strong className="font-medium text-slate-100">Rotella:</strong> Zoom ·{' '}
-          <strong className="font-medium text-slate-100">Shift:</strong> Veloce
-        </span>
+        {isFirstPerson ? (
+          <span>
+            <strong className="font-medium text-slate-100">WASD:</strong> Cammina ·{' '}
+            <strong className="font-medium text-slate-100">Shift:</strong> Corri ·{' '}
+            <strong className="font-medium text-slate-100">Spazio:</strong> Salta ·{' '}
+            <strong className="font-medium text-slate-100">Click:</strong> Mouse Look ·{' '}
+            <strong className="font-medium text-slate-100">V:</strong> Strategica
+          </span>
+        ) : (
+          <span>
+            <strong className="font-medium text-slate-100">WASD / Frecce:</strong> Pan (Shift ×2) ·{' '}
+            <strong className="font-medium text-slate-100">Q / E o Dx:</strong> Orbita &amp; Tilt ·{' '}
+            <strong className="font-medium text-slate-100">Rotella:</strong> Zoom ·{' '}
+            <strong className="font-medium text-slate-100">V:</strong> 1ª Persona
+          </span>
+        )}
       </footer>
 
       {/* Modale Impostazioni Grafiche */}

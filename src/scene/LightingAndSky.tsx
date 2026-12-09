@@ -36,18 +36,18 @@ export function LightingAndSky() {
       <Sky
         distance={450000}
         sunPosition={[sx, sy, sz]}
-        turbidity={3.2}
-        rayleigh={1.15}
-        mieCoefficient={0.0045}
-        mieDirectionalG={0.82}
+        turbidity={1.6}
+        rayleigh={2.15}
+        mieCoefficient={0.0022}
+        mieDirectionalG={0.78}
       />
 
       <Environment resolution={256} frames={1}>
-        {/* Volta celeste morbida per riflessi PBR su acqua e metalli */}
+        {/* Volta celeste azzurra nitida per riflessi PBR su acqua e metalli */}
         <Lightformer
           form="ring"
-          intensity={1.6}
-          color="#b8dcff"
+          intensity={1.35}
+          color="#7cb8f7"
           position={[0, 12, 0]}
           rotation={[Math.PI / 2, 0, 0]}
           scale={24}
@@ -55,29 +55,29 @@ export function LightingAndSky() {
         {/* Disco solare direzionale nei riflessi speculari */}
         <Lightformer
           form="circle"
-          intensity={4.2}
-          color="#fff4dd"
+          intensity={3.8}
+          color="#fff1d6"
           position={[sx * 0.25, sy * 0.25, sz * 0.25]}
           scale={6}
         />
         {/* Rimbalzo caldo dal terreno */}
         <Lightformer
           form="rect"
-          intensity={0.55}
-          color="#7d8a68"
+          intensity={0.42}
+          color="#6c7a59"
           position={[0, -8, 0]}
           rotation={[-Math.PI / 2, 0, 0]}
           scale={[30, 30, 1]}
         />
       </Environment>
 
-      <hemisphereLight args={['#c8e2ff', '#5c6649', 0.55]} />
+      <hemisphereLight args={['#a9d2ff', '#48543a', 0.38]} />
 
       <directionalLight
         ref={dirLightRef}
         position={[sx, sy, sz]}
-        intensity={2.65}
-        color="#fff6e6"
+        intensity={3.05}
+        color="#fff4e0"
         castShadow
         shadow-mapSize={[shadowSize, shadowSize]}
         shadow-camera-left={-115}

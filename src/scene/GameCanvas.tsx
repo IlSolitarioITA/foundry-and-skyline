@@ -5,7 +5,7 @@ import { useSettingsStore } from '../store/useSettingsStore';
 import { LightingAndSky } from './LightingAndSky';
 import { Terrain } from './Terrain';
 import { RiverWater } from './RiverWater';
-import { WorldFoliage } from './WorldFoliage';
+import { ResourceNodes } from './ResourceNodes';
 import { CameraRig } from './CameraRig';
 import { PostProcessing } from './PostProcessing';
 import { StatsTracker } from './StatsTracker';
@@ -19,12 +19,12 @@ export function GameCanvas() {
       <Canvas
         shadows="percentage"
         dpr={renderScale}
-        camera={{ position: [-42, 32, 54], fov: 46, near: 0.5, far: 650 }}
+        camera={{ position: [-42, 32, 54], fov: 46, near: 0.25, far: 650 }}
         gl={{
           antialias,
           powerPreference: 'high-performance',
           toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: 1.0,
+          toneMappingExposure: 0.92,
           outputColorSpace: THREE.SRGBColorSpace,
         }}
       >
@@ -32,7 +32,7 @@ export function GameCanvas() {
           <LightingAndSky />
           <Terrain />
           <RiverWater />
-          <WorldFoliage />
+          <ResourceNodes />
           <CameraRig />
           <PostProcessing />
           <StatsTracker />

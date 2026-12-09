@@ -9,6 +9,65 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
+const BEDROCK_BOTTOM_Y = -18;
+
+/**
+ * Costruisce i 4 fianchi verticali rocciosi (Bedrock Skirt) lungo il perimetro 200x200m
+ * fino a y = -18 così la mappa appare come un blocco diorama solido e pulito.
+ */
+function buildBedrockSkirtGeometry(size: number, segs: number): THREE.BufferGeometry {
+  const half = size * 0.5;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  let vertexOffset = 0;
+
+  const pushSide = (getEdgePoint: (t: number) => [number, number], flipWinding: boolean) => {
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs;
+      const [x, z] = getEdgePoint(t);
+      const topY = getTerrainHeight(x, z);
+
+      // Vertice superiore (bordo terreno) e inferiore (base diorama)
+      positions.push(x, topY, z);
+      uvs.push(t * 14, (topY - BEDROCK_BOTTOM_Y) * 0.08);
+
+      positions.push(x, BEDROCK_BOTTOM_Y, z);
+      uvs.push(t * 14, 0);
+    }
+
+    for (let i = 0; i < segs; i++) {
+      const a = vertexOffset + i * 2;
+      const b = a + 1;
+      const c = a + 2;
+      const d = a + 3;
+      if (flipWinding) {
+        indices.push(a, c, b, c, d, b);
+      } else {
+        indices.push(a, b, c, c, b, d);
+      }
+    }
+
+    vertexOffset += (segs + 1) * 2;
+  };
+
+  // Nord (z = -half, normale -Z)
+  pushSide((t) => [-half + t * size, -half], true);
+  // Sud (z = +half, normale +Z)
+  pushSide((t) => [-half + t * size, half], false);
+  // Ovest (x = -half, normale -X)
+  pushSide((t) => [-half, -half + t * size], false);
+  // Est (x = +half, normale +X)
+  pushSide((t) => [half, -half + t * size], true);
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 /**
  * Terreno continuo PBR 200x200 unità con blending multi-strato
  * (Sabbia vicino all'acqua, Erba in pianura, Terra nelle transizioni, Roccia sui pendii ripidi)
@@ -202,12 +261,36 @@ export function Terrain() {
     return mat;
   }, []);
 
+  const skirtGeometry = useMemo(
+    () => buildBedrockSkirtGeometry(GAME_CONFIG.world.size, GAME_CONFIG.world.terrainSegments),
+    []
+  );
+
+  const skirtMaterial = useMemo(() => {
+    const rock = getProceduralPBR('rock');
+    return new THREE.MeshStandardMaterial({
+      color: '#4e545d',
+      map: rock.map,
+      normalMap: rock.normalMap,
+      roughnessMap: rock.roughnessMap,
+      roughness: 0.92,
+      metalness: 0.04,
+    });
+  }, []);
+
   useEffect(() => {
     return () => {
       geometry.dispose();
       material.dispose();
+      skirtGeometry.dispose();
+      skirtMaterial.dispose();
     };
-  }, [geometry, material]);
+  }, [geometry, material, skirtGeometry, skirtMaterial]);
 
-  return <mesh geometry={geometry} material={material} receiveShadow castShadow />;
+  return (
+    <group name="terrain-diorama">
+      <mesh geometry={geometry} material={material} receiveShadow castShadow />
+      <mesh geometry={skirtGeometry} material={skirtMaterial} receiveShadow />
+    </group>
+  );
 }

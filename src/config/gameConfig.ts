@@ -18,10 +18,10 @@ export const GAME_CONFIG = {
   },
 
   atmosphere: {
-    /** Posizione del sole nello spazio mondo (tardo mattino nitido, ombre leggibili). */
-    sunPosition: [95, 78, 62] as readonly [number, number, number],
-    /** Densità della foschia esponenziale lontana (molto tenue per profondità). */
-    fogColor: '#bfd4e8',
-    fogDensity: 0.0022,
+    /** Posizione del sole nello spazio mondo (luce obliqua nitida, ombre contrastate). */
+    sunPosition: [105, 62, 68] as readonly [number, number, number],
+    /** Foschia atmosferica azzurra tenue per profondità senza sbiancare il cielo. */
+    fogColor: '#9ec5e8',
+    fogDensity: 0.00145,
   },
 } as const;
