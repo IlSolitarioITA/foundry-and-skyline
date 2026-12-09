@@ -146,7 +146,6 @@ export function ResourceNodes() {
 
   const windTimeRef = useRef<{ value: number }>({ value: 0 });
   const raycastAccumRef = useRef(0);
-  const respawnAccumRef = useRef(0);
   const hitCooldownRef = useRef(0);
   const mouseHeldRef = useRef(false);
   const lastShakenNodeRef = useRef<WorldNode | null>(null);
@@ -154,6 +153,7 @@ export function ResourceNodes() {
 
   // Refs per InstancedMesh
   const trunkRef = useRef<THREE.InstancedMesh>(null);
+  const stumpRef = useRef<THREE.InstancedMesh>(null);
   const canopyLowRef = useRef<THREE.InstancedMesh>(null);
   const canopyHighRef = useRef<THREE.InstancedMesh>(null);
   const stoneRef = useRef<THREE.InstancedMesh>(null);
@@ -216,12 +216,15 @@ export function ResourceNodes() {
   // Geometrie e materiali PBR procedurali
   const assets = useMemo(() => {
     const dirtPbr = getProceduralPBR('dirt');
-    const grassPbr = getProceduralPBR('grass');
+    const foliagePbr = getProceduralPBR('foliage');
     const rockPbr = getProceduralPBR('rock');
 
-    // Alberi
+    // Alberi e Ceppi
     const trunkGeo = new THREE.CylinderGeometry(0.18, 0.3, 1.85, 7);
     trunkGeo.translate(0, 0.92, 0);
+
+    const stumpGeo = new THREE.CylinderGeometry(0.28, 0.34, 0.42, 7);
+    stumpGeo.translate(0, 0.21, 0);
 
     const canopyLowGeo = new THREE.ConeGeometry(1.55, 3.2, 8);
     canopyLowGeo.translate(0, 2.85, 0);
@@ -256,23 +259,27 @@ export function ResourceNodes() {
 
     const canopyMat = new THREE.MeshStandardMaterial({
       color: '#ffffff',
-      map: grassPbr.map,
-      normalMap: grassPbr.normalMap,
-      roughnessMap: grassPbr.roughnessMap,
-      roughness: 0.88,
+      map: foliagePbr.map,
+      normalMap: foliagePbr.normalMap,
+      normalScale: new THREE.Vector2(0.2, 0.2),
+      roughnessMap: foliagePbr.roughnessMap,
+      roughness: 0.92,
       metalness: 0.0,
+      envMapIntensity: 0.25,
     });
-    applyWindShader(canopyMat, windTimeRef.current, 0.18, 'foundry-canopy-wind-v1');
+    applyWindShader(canopyMat, windTimeRef.current, 0.18, 'foundry-canopy-wind-v2');
 
     const shrubMat = new THREE.MeshStandardMaterial({
       color: '#ffffff',
-      map: grassPbr.map,
-      normalMap: grassPbr.normalMap,
-      roughnessMap: grassPbr.roughnessMap,
-      roughness: 0.9,
+      map: foliagePbr.map,
+      normalMap: foliagePbr.normalMap,
+      normalScale: new THREE.Vector2(0.2, 0.2),
+      roughnessMap: foliagePbr.roughnessMap,
+      roughness: 0.92,
       metalness: 0.0,
+      envMapIntensity: 0.25,
     });
-    applyWindShader(shrubMat, windTimeRef.current, 0.12, 'foundry-shrub-wind-v1');
+    applyWindShader(shrubMat, windTimeRef.current, 0.12, 'foundry-shrub-wind-v2');
 
     const stoneMat = new THREE.MeshStandardMaterial({
       color: '#cfd5dc',
@@ -341,6 +348,7 @@ export function ResourceNodes() {
 
     return {
       trunkGeo,
+      stumpGeo,
       canopyLowGeo,
       canopyHighGeo,
       shrubGeo,
@@ -365,6 +373,7 @@ export function ResourceNodes() {
   useEffect(() => {
     return () => {
       assets.trunkGeo.dispose();
+      assets.stumpGeo.dispose();
       assets.canopyLowGeo.dispose();
       assets.canopyHighGeo.dispose();
       assets.shrubGeo.dispose();
@@ -390,20 +399,36 @@ export function ResourceNodes() {
   useEffect(() => {
     const color = new THREE.Color();
 
-    // 1. Alberi (Legno)
-    if (trunkRef.current && canopyLowRef.current && canopyHighRef.current) {
+    // 1. Alberi (Legno) + Ceppi dedicati in InstancedMesh
+    if (trunkRef.current && stumpRef.current && canopyLowRef.current && canopyHighRef.current) {
       trunkRef.current.userData.nodeType = 'wood';
       canopyLowRef.current.userData.nodeType = 'wood';
       canopyHighRef.current.userData.nodeType = 'wood';
 
       nodesByType.wood.forEach((node, i) => {
-        if (!node.alive) {
-          dummy.scale.copy(zeroScale);
-          dummy.updateMatrix();
-        } else {
+        const yFactor = 0.95 + (i % 5) * 0.06;
+
+        // Ceppo visibile negli stati 'stump' e 'regrowing'
+        if (node.state === 'stump' || node.state === 'regrowing') {
           dummy.position.set(node.position[0], node.position[1], node.position[2]);
           dummy.rotation.set(0, node.rotationY, 0);
-          dummy.scale.set(node.scale, node.scale * (0.95 + (i % 5) * 0.06), node.scale);
+          dummy.scale.set(node.scale, node.scale, node.scale);
+          dummy.updateMatrix();
+        } else {
+          dummy.scale.copy(zeroScale);
+          dummy.updateMatrix();
+        }
+        stumpRef.current!.setMatrixAt(i, dummy.matrix);
+
+        // Albero visibile in 'alive' o scalato gradualmente (0.15..1.0) in 'regrowing'
+        if (node.state === 'alive' || node.state === 'regrowing') {
+          const g = node.state === 'alive' ? 1 : node.growthProgress;
+          dummy.position.set(node.position[0], node.position[1], node.position[2]);
+          dummy.rotation.set(0, node.rotationY, 0);
+          dummy.scale.set(node.scale * g, node.scale * yFactor * g, node.scale * g);
+          dummy.updateMatrix();
+        } else {
+          dummy.scale.copy(zeroScale);
           dummy.updateMatrix();
         }
         trunkRef.current!.setMatrixAt(i, dummy.matrix);
@@ -416,6 +441,7 @@ export function ResourceNodes() {
         canopyHighRef.current!.setColorAt(i, color);
       });
 
+      stumpRef.current.instanceMatrix.needsUpdate = true;
       trunkRef.current.instanceMatrix.needsUpdate = true;
       canopyLowRef.current.instanceMatrix.needsUpdate = true;
       canopyHighRef.current.instanceMatrix.needsUpdate = true;
@@ -427,13 +453,21 @@ export function ResourceNodes() {
       mesh: THREE.InstancedMesh | null,
       list: WorldNode[],
       nodeType: ResourceNodeType,
-      yStretch = 0.78
+      yStretch = 0.78,
+      hideWhenDepleted = false
     ) => {
       if (!mesh) return;
       mesh.userData.nodeType = nodeType;
       list.forEach((node, i) => {
-        if (!node.alive) {
-          dummy.scale.copy(zeroScale);
+        if (node.state === 'depleted') {
+          if (hideWhenDepleted) {
+            dummy.scale.copy(zeroScale);
+          } else {
+            // Piccola base/vena esaurita visibile a terra mentre si rigenera
+            dummy.position.set(node.position[0], node.position[1], node.position[2]);
+            dummy.rotation.set(0, node.rotationY, 0);
+            dummy.scale.set(node.scale * 0.44, node.scale * yStretch * 0.24, node.scale * 0.44);
+          }
           dummy.updateMatrix();
         } else {
           dummy.position.set(node.position[0], node.position[1], node.position[2]);
@@ -449,10 +483,10 @@ export function ResourceNodes() {
     applyDepositMatrices(stoneRef.current, nodesByType.stone, 'stone', 0.72);
     applyDepositMatrices(coalRef.current, nodesByType.coal, 'coal', 0.78);
     applyDepositMatrices(ironRockRef.current, nodesByType.iron, 'iron', 0.82);
-    applyDepositMatrices(ironVeinRef.current, nodesByType.iron, 'iron', 0.82);
+    applyDepositMatrices(ironVeinRef.current, nodesByType.iron, 'iron', 0.82, true);
     applyDepositMatrices(copperRockRef.current, nodesByType.copper, 'copper', 0.82);
-    applyDepositMatrices(copperVeinRef.current, nodesByType.copper, 'copper', 0.82);
-    applyDepositMatrices(crystalRef.current, nodesByType.crystal, 'crystal', 1.0);
+    applyDepositMatrices(copperVeinRef.current, nodesByType.copper, 'copper', 0.82, true);
+    applyDepositMatrices(crystalRef.current, nodesByType.crystal, 'crystal', 1.0, false);
   }, [nodesByType, nodesVersion]);
 
   // Popola cespugli decorativi
@@ -476,7 +510,8 @@ export function ResourceNodes() {
 
     const onMouseDown = (e: MouseEvent) => {
       if (e.button !== 0) return;
-      if (useGameStore.getState().upgradeModalOpen) return;
+      const g = useGameStore.getState();
+      if (g.screen !== 'playing' || g.isAnyModalOpen()) return;
       const buildState = useBuildStore.getState();
       if (buildState.selectedBuilding !== null || buildState.demolishMode) return;
       mouseHeldRef.current = true;
@@ -513,11 +548,35 @@ export function ResourceNodes() {
       hitCooldownRef.current = Math.max(0, hitCooldownRef.current - dt);
     }
 
-    // Respawn lento degli alberi abbattuti (controllo ogni 2.5s)
-    respawnAccumRef.current += dt;
-    if (respawnAccumRef.current >= 2.5) {
-      respawnAccumRef.current = 0;
-      useGameStore.getState().respawnExpiredTrees(Date.now());
+    // Ricrescita graduale alberi da ceppo (0.15 -> 1.0) e rigenerazione vene esaurite
+    const game = useGameStore.getState();
+    if (game.screen === 'playing' && !game.pauseMenuOpen && game.timeSpeed > 0) {
+      game.tickNodeRegrowth(dt * game.timeSpeed);
+
+      // Aggiorna fluida la scala degli alberi in stato 'regrowing' senza toccare gli altri
+      if (trunkRef.current && canopyLowRef.current && canopyHighRef.current) {
+        let regrowDirty = false;
+        const woodList = nodesByType.wood;
+        for (let i = 0; i < woodList.length; i++) {
+          const n = woodList[i];
+          if (n.state !== 'regrowing') continue;
+          const yFactor = 0.95 + (i % 5) * 0.06;
+          const g = n.growthProgress;
+          dummy.position.set(n.position[0], n.position[1], n.position[2]);
+          dummy.rotation.set(0, n.rotationY, 0);
+          dummy.scale.set(n.scale * g, n.scale * yFactor * g, n.scale * g);
+          dummy.updateMatrix();
+          trunkRef.current.setMatrixAt(i, dummy.matrix);
+          canopyLowRef.current.setMatrixAt(i, dummy.matrix);
+          canopyHighRef.current.setMatrixAt(i, dummy.matrix);
+          regrowDirty = true;
+        }
+        if (regrowDirty) {
+          trunkRef.current.instanceMatrix.needsUpdate = true;
+          canopyLowRef.current.instanceMatrix.needsUpdate = true;
+          canopyHighRef.current.instanceMatrix.needsUpdate = true;
+        }
+      }
     }
 
     // Tremolio fisico temporaneo sul nodo appena colpito
@@ -626,7 +685,7 @@ export function ResourceNodes() {
     // Esecuzione mining / taglio quando il tasto sinistro è premuto
     if (mouseHeldRef.current && hitCooldownRef.current <= 0) {
       const state = useGameStore.getState();
-      if (state.upgradeModalOpen) return;
+      if (state.screen !== 'playing' || state.isAnyModalOpen()) return;
 
       const tool = getToolConfig(state.toolLevel);
       const target = getHoveredNode();
@@ -649,10 +708,16 @@ export function ResourceNodes() {
 
   return (
     <group name="resource-nodes">
-      {/* Alberi (Legno) */}
+      {/* Alberi (Legno) & Ceppi dedicati */}
       <instancedMesh
         ref={trunkRef}
         args={[assets.trunkGeo, assets.trunkMat, nodesByType.wood.length]}
+        castShadow
+        receiveShadow
+      />
+      <instancedMesh
+        ref={stumpRef}
+        args={[assets.stumpGeo, assets.trunkMat, nodesByType.wood.length]}
         castShadow
         receiveShadow
       />

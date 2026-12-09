@@ -1,14 +1,18 @@
 import { Suspense } from 'react';
 import { Canvas } from '@react-three/fiber';
 import * as THREE from 'three';
+import { setTextureMaxAnisotropy } from '../assets/proceduralTextures';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { LightingAndSky } from './LightingAndSky';
 import { Terrain } from './Terrain';
 import { RiverWater } from './RiverWater';
+import { AudioDriver } from './AudioDriver';
 import { BaseHub } from './BaseHub';
 import { BuildGhost } from './BuildGhost';
 import { CityRenderer } from './CityRenderer';
 import { FactoryRenderer } from './FactoryRenderer';
+import { FallingTrees } from './FallingTrees';
+import { FractureDebris } from './FractureDebris';
 import { RoadRenderer } from './RoadRenderer';
 import { TrafficRenderer } from './TrafficRenderer';
 import { ResourceNodes } from './ResourceNodes';
@@ -28,6 +32,9 @@ export function GameCanvas() {
         shadows="percentage"
         dpr={renderScale}
         camera={{ position: [-42, 32, 54], fov: 46, near: 0.2, far: 650 }}
+        onCreated={({ gl }) => {
+          setTextureMaxAnisotropy(Math.min(16, gl.capabilities.getMaxAnisotropy()));
+        }}
         gl={{
           antialias,
           powerPreference: 'high-performance',
@@ -37,6 +44,7 @@ export function GameCanvas() {
         }}
       >
         <Suspense fallback={null}>
+          <AudioDriver />
           <LightingAndSky />
           <Terrain />
           <RiverWater />
@@ -47,6 +55,8 @@ export function GameCanvas() {
           <FactoryRenderer />
           <BuildGhost />
           <ResourceNodes />
+          <FallingTrees />
+          <FractureDebris />
           <HarvestParticles />
           <FirstPersonTool />
           <CameraRig />

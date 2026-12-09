@@ -6,6 +6,27 @@ export interface ParticleBurstEvent {
   count: number;
 }
 
+export interface FallingTreeEvent {
+  x: number;
+  y: number;
+  z: number;
+  scale: number;
+  scaleY: number;
+  rotationY: number;
+  fallDirX: number;
+  fallDirZ: number;
+  canopyShade: number;
+}
+
+export interface FractureBurstEvent {
+  x: number;
+  y: number;
+  z: number;
+  color: string;
+  count: number;
+  spread?: number;
+}
+
 export interface FloatingPopupEvent {
   id: number;
   text: string;
@@ -19,10 +40,14 @@ export interface AlertToastEvent {
 }
 
 type BurstListener = (ev: ParticleBurstEvent) => void;
+type FallingTreeListener = (ev: FallingTreeEvent) => void;
+type FractureListener = (ev: FractureBurstEvent) => void;
 type PopupListener = (ev: FloatingPopupEvent) => void;
 type AlertListener = (ev: AlertToastEvent) => void;
 
 const burstListeners = new Set<BurstListener>();
+const fallingTreeListeners = new Set<FallingTreeListener>();
+const fractureListeners = new Set<FractureListener>();
 const popupListeners = new Set<PopupListener>();
 const alertListeners = new Set<AlertListener>();
 
@@ -30,15 +55,19 @@ let nextEventId = 1;
 
 /** Stato mutabile per animazioni 3D ad alta frequenza (zero useState in useFrame). */
 export const toolAnimState = {
-  /** 0 = fermo, >0 = fase di colpo/vibrazione in corso (secondi residui) */
   swingTimer: 0,
   swingDuration: 0.28,
-  /** True mentre l'utente tiene premuto per scavare (utile per trivella/laser) */
   isMiningHeld: false,
-  /** Ultimo nodo colpito (per leggero tremolio locale) */
   shakingNodeId: null as string | null,
   shakeTimer: 0,
 };
+
+/** Mappa ID edificio -> timestamp performance.now() di posa per animazione elastica 0.25s. */
+export const buildingSpawnTimestamps = new Map<string, number>();
+
+export function markBuildingSpawned(buildingId: string): void {
+  buildingSpawnTimestamps.set(buildingId, performance.now());
+}
 
 export function triggerToolSwing(duration = 0.26): void {
   toolAnimState.swingDuration = Math.max(0.12, duration);
@@ -57,6 +86,24 @@ export function emitHarvestBurst(ev: ParticleBurstEvent): void {
 export function subscribeHarvestBurst(fn: BurstListener): () => void {
   burstListeners.add(fn);
   return () => burstListeners.delete(fn);
+}
+
+export function emitFallingTree(ev: FallingTreeEvent): void {
+  fallingTreeListeners.forEach((fn) => fn(ev));
+}
+
+export function subscribeFallingTree(fn: FallingTreeListener): () => void {
+  fallingTreeListeners.add(fn);
+  return () => fallingTreeListeners.delete(fn);
+}
+
+export function emitFractureBurst(ev: FractureBurstEvent): void {
+  fractureListeners.forEach((fn) => fn(ev));
+}
+
+export function subscribeFractureBurst(fn: FractureListener): () => void {
+  fractureListeners.add(fn);
+  return () => fractureListeners.delete(fn);
 }
 
 export function emitFloatingPopup(text: string, color: string): void {

@@ -22,12 +22,15 @@ import {
   type ResourceType,
   type UpgradeCost,
 } from '../config/resources';
+import { scaleCostForMode } from '../config/techTree';
 import { useBuildStore } from '../store/useBuildStore';
 import { useGameStore } from '../store/useGameStore';
 
 export function UpgradeModal() {
   const open = useGameStore((s) => s.upgradeModalOpen);
   const setOpen = useGameStore((s) => s.setUpgradeModalOpen);
+  const gameMode = useGameStore((s) => s.gameMode);
+  const canAffordCost = useGameStore((s) => s.canAffordCost);
   const marketSellBonus = useBuildStore((s) => s.cityStats.marketSellBonus);
   const sellMultiplier = 1 + marketSellBonus;
 
@@ -70,13 +73,12 @@ export function UpgradeModal() {
 
   const canAfford = (cost: UpgradeCost | null): boolean => {
     if (!cost) return false;
-    if (money < cost.money) return false;
-    for (const res of RESOURCE_ORDER) {
-      const req = cost.resources[res] ?? 0;
-      if (req > 0 && totalOwned(res) < req) return false;
-    }
-    return true;
+    return canAffordCost(cost);
   };
+
+  const scaledToolCost = nextTool?.cost ? scaleCostForMode(nextTool.cost, gameMode) : null;
+  const scaledBackpackCost = nextBackpack?.cost ? scaleCostForMode(nextBackpack.cost, gameMode) : null;
+  const scaledSpeedCost = nextSpeed?.cost ? scaleCostForMode(nextSpeed.cost, gameMode) : null;
 
   return (
     <div
@@ -170,7 +172,7 @@ export function UpgradeModal() {
                 ? `Danno ${nextTool.damage} · Raggio ${nextTool.range}m · ${nextTool.description}`
                 : null
             }
-            cost={nextTool?.cost ?? null}
+            cost={scaledToolCost}
             money={money}
             totalOwned={totalOwned}
             affordable={canAfford(nextTool?.cost ?? null)}
@@ -186,7 +188,7 @@ export function UpgradeModal() {
             currentStats={`Capienza attuale: ${currentBackpack.capacity} unità`}
             nextName={nextBackpack?.name ?? null}
             nextStats={nextBackpack ? `Nuova capienza: ${nextBackpack.capacity} unità` : null}
-            cost={nextBackpack?.cost ?? null}
+            cost={scaledBackpackCost}
             money={money}
             totalOwned={totalOwned}
             affordable={canAfford(nextBackpack?.cost ?? null)}
@@ -204,7 +206,7 @@ export function UpgradeModal() {
             nextStats={
               nextSpeed ? `Nuova velocità: ${Math.round(nextSpeed.multiplier * 100)}%` : null
             }
-            cost={nextSpeed?.cost ?? null}
+            cost={scaledSpeedCost}
             money={money}
             totalOwned={totalOwned}
             affordable={canAfford(nextSpeed?.cost ?? null)}

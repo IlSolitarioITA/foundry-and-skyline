@@ -7,6 +7,7 @@ import { getSpeedConfig } from '../config/resources';
 import { getTerrainHeight } from '../engine/terrain';
 import { useBuildStore } from '../store/useBuildStore';
 import { useGameStore } from '../store/useGameStore';
+import { useSettingsStore } from '../store/useSettingsStore';
 import { cameraSyncState } from '../store/targetingState';
 
 const HALF_WORLD = GAME_CONFIG.world.size * 0.5;
@@ -15,7 +16,6 @@ const FP_BOUND = HALF_WORLD - 3.5;
 const EYE_HEIGHT = 1.75;
 const MIN_ZOOM = 12;
 const MAX_ZOOM = 130;
-// Tilt rispetto all'orizzontale bloccato tra 20° e 80°
 const MIN_TILT = THREE.MathUtils.degToRad(20);
 const MAX_TILT = THREE.MathUtils.degToRad(80);
 const FP_MAX_PITCH = THREE.MathUtils.degToRad(82);
@@ -25,20 +25,35 @@ const rightVec = new THREE.Vector3();
 const moveVec = new THREE.Vector3();
 const fpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
+
 /**
- * Doppia Telecamera:
- * 1) Strategica stile Cities: Skylines (WASD/Frecce pan, Q/E o tasto Dx orbita/tilt 20°-80°, rotella zoom 12-130m)
- * 2) Prima Persona (tasto V, Pointer Lock al click, WASD + Shift corsa + Spazio salto, collisione bordi e acqua profonda)
- *
- * Zero useState nel loop useFrame: muta solo ref e cameraSyncState (Regola 1).
+ * Doppia Telecamera robusta (Strategica + Prima Persona):
+ * - Reset garantito input su blur, visibilitychange, apertura modali e cambio modalità.
+ * - Switch Strategica <-> 1ª Persona sempre affidabile con uscita sicura da Pointer Lock.
+ * - Integrata al 100% con i keybindings personalizzabili di useSettingsStore.
+ * Zero useState in useFrame (Regola 1).
  */
 export function CameraRig() {
   const { camera, gl } = useThree();
   const cameraMode = useGameStore((s) => s.cameraMode);
+  const anyModalOpen = useGameStore(
+    (s) =>
+      s.upgradeModalOpen ||
+      s.techModalOpen ||
+      s.backpackModalOpen ||
+      s.settingsModalOpen ||
+      s.pauseMenuOpen
+  );
 
   const pressedKeysRef = useRef<Set<string>>(new Set());
   const rightDraggingRef = useRef(false);
   const lastMouseRef = useRef({ x: 0, y: 0 });
+  const menuOrbitAngleRef = useRef(0.6);
 
   // Stato fluido della camera strategica
   const stratRef = useRef({
@@ -65,8 +80,27 @@ export function CameraRig() {
     pitch: -0.06,
   });
 
-  // Gestione cambio modalità Strategica <-> Prima Persona
+  // Reset input immediato quando si apre un modale (evita tasti bloccati)
   useEffect(() => {
+    if (anyModalOpen) {
+      pressedKeysRef.current.clear();
+      rightDraggingRef.current = false;
+      if (document.pointerLockElement) {
+        try {
+          document.exitPointerLock();
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }, [anyModalOpen]);
+
+  // Gestione cambio modalità Strategica <-> Prima Persona sempre affidabile
+  useEffect(() => {
+    // Svuota sempre i tasti e drag pendenti allo switch
+    pressedKeysRef.current.clear();
+    rightDraggingRef.current = false;
+
     const strat = stratRef.current;
     const fp = fpRef.current;
 
@@ -75,7 +109,6 @@ export function CameraRig() {
       let spawnZ = THREE.MathUtils.clamp(cameraSyncState.strategicTargetZ, -FP_BOUND, FP_BOUND);
       let groundY = getTerrainHeight(spawnX, spawnZ);
 
-      // Se il punto osservato è in acqua, posiziona al centro della valle
       if (groundY < GAME_CONFIG.world.waterLevel + 0.35) {
         spawnX = -10;
         spawnZ = 0;
@@ -90,16 +123,23 @@ export function CameraRig() {
       fp.yaw = strat.yaw;
       fp.pitch = -0.05;
 
+      cameraSyncState.playerX = fp.x;
+      cameraSyncState.playerY = fp.y;
+      cameraSyncState.playerZ = fp.z;
+
       camera.position.set(fp.x, fp.y, fp.z);
       fpEuler.set(fp.pitch, fp.yaw, 0, 'YXZ');
       camera.quaternion.setFromEuler(fpEuler);
     } else {
-      if (document.pointerLockElement === gl.domElement) {
-        document.exitPointerLock();
+      if (document.pointerLockElement) {
+        try {
+          document.exitPointerLock();
+        } catch {
+          // ignore
+        }
       }
       useGameStore.getState().setPointerLocked(false);
 
-      // Torna in strategica centrando la visuale sull'ultima posizione del giocatore
       const clampedX = THREE.MathUtils.clamp(cameraSyncState.playerX, -STRATEGIC_BOUND, STRATEGIC_BOUND);
       const clampedZ = THREE.MathUtils.clamp(cameraSyncState.playerZ, -STRATEGIC_BOUND, STRATEGIC_BOUND);
       strat.desiredX = clampedX;
@@ -112,44 +152,111 @@ export function CameraRig() {
     }
   }, [cameraMode, camera, gl]);
 
-  // Eventi tastiera, mouse, rotella e Pointer Lock
+  // Eventi tastiera, mouse, rotella, blur, visibilitychange e Pointer Lock
   useEffect(() => {
     const dom = gl.domElement;
 
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      const store = useGameStore.getState();
+    const clearAllInputs = () => {
+      pressedKeysRef.current.clear();
+      rightDraggingRef.current = false;
+    };
 
-      if (e.code === 'KeyU' && !e.repeat) {
-        const nextOpen = !store.upgradeModalOpen;
-        if (nextOpen && document.pointerLockElement === dom) {
-          document.exitPointerLock();
+    const onVisibilityChange = () => {
+      if (document.hidden) clearAllInputs();
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isEditableTarget(e.target)) return;
+      const store = useGameStore.getState();
+      if (store.screen !== 'playing') return;
+
+      // Se il modale Impostazioni è aperto, lascia gestire i tasti (incluso rebind) al modale
+      if (store.settingsModalOpen) return;
+
+      const kb = useSettingsStore.getState().keybindings;
+      const build = useBuildStore.getState();
+
+      // Gestione ESC gerarchica
+      if (e.code === 'Escape' && !e.repeat) {
+        if (store.upgradeModalOpen) {
+          store.setUpgradeModalOpen(false);
+          return;
         }
-        store.setUpgradeModalOpen(nextOpen);
+        if (store.techModalOpen) {
+          store.setTechModalOpen(false);
+          return;
+        }
+        if (store.backpackModalOpen) {
+          store.setBackpackModalOpen(false);
+          return;
+        }
+        if (build.selectedBuilding !== null || build.demolishMode) {
+          build.cancelBuildMode();
+          return;
+        }
+        if (document.pointerLockElement === dom) {
+          document.exitPointerLock();
+          return;
+        }
+        store.togglePauseMenu();
         return;
       }
 
-      if (store.upgradeModalOpen) return;
+      if (store.pauseMenuOpen) return;
 
-      const build = useBuildStore.getState();
+      // Toggle Zaino (tasto personalizzabile o Tab)
+      if ((e.code === kb.openBackpack || e.code === 'Tab') && !e.repeat) {
+        e.preventDefault();
+        if (!store.backpackModalOpen && document.pointerLockElement === dom) {
+          document.exitPointerLock();
+        }
+        store.toggleBackpackModal();
+        return;
+      }
 
-      if (e.code === 'KeyB' && !e.repeat) {
+      // Toggle Officina
+      if (e.code === kb.openWorkshop && !e.repeat) {
+        if (!store.upgradeModalOpen && document.pointerLockElement === dom) {
+          document.exitPointerLock();
+        }
+        store.toggleUpgradeModal();
+        return;
+      }
+
+      // Toggle Ricerca
+      if (e.code === kb.openTech && !e.repeat) {
+        if (!store.techModalOpen && document.pointerLockElement === dom) {
+          document.exitPointerLock();
+        }
+        store.toggleTechModal();
+        return;
+      }
+
+      // Se un qualsiasi modale è aperto, blocca tutte le altre azioni 3D
+      if (store.isAnyModalOpen()) return;
+
+      if (e.code === kb.toggleMute && !e.repeat) {
+        useSettingsStore.getState().toggleAudioMuted();
+        return;
+      }
+
+      if (e.code === kb.toggleCamera && !e.repeat) {
+        store.toggleCameraMode();
+        return;
+      }
+
+      if (e.code === kb.toggleBuild && !e.repeat) {
         build.toggleBuildBar();
         return;
       }
 
-      if (e.code === 'KeyX' && !e.repeat) {
+      if (e.code === kb.toggleDemolish && !e.repeat) {
         build.toggleDemolishMode();
         return;
       }
 
-      if (e.code === 'KeyR' && !e.repeat && build.selectedBuilding !== null) {
+      if (e.code === kb.rotateBuilding && !e.repeat && build.selectedBuilding !== null) {
         build.rotateClockwise();
-        return;
-      }
-
-      if (e.code === 'Escape' && (build.selectedBuilding !== null || build.demolishMode)) {
-        build.cancelBuildMode();
         return;
       }
 
@@ -161,11 +268,6 @@ export function CameraRig() {
           build.selectBuilding(list[idx]);
           return;
         }
-      }
-
-      if (e.code === 'KeyV' && !e.repeat) {
-        store.toggleCameraMode();
-        return;
       }
 
       if (e.code === 'KeyE' && !e.repeat && store.cameraMode === 'first_person' && store.nearBaseHub) {
@@ -186,20 +288,15 @@ export function CameraRig() {
       pressedKeysRef.current.delete(e.code);
     };
 
-    const onBlur = () => {
-      pressedKeysRef.current.clear();
-      rightDraggingRef.current = false;
-    };
-
     const onContextMenu = (e: MouseEvent) => {
       e.preventDefault();
     };
 
     const onMouseDown = (e: MouseEvent) => {
       const store = useGameStore.getState();
-      if (store.upgradeModalOpen) return;
-      const mode = store.cameraMode;
-      if (mode === 'first_person') {
+      if (store.screen !== 'playing' || store.isAnyModalOpen()) return;
+
+      if (store.cameraMode === 'first_person') {
         if (e.button === 0 && document.pointerLockElement !== dom) {
           dom.requestPointerLock?.();
         }
@@ -223,9 +320,10 @@ export function CameraRig() {
     };
 
     const onMouseMove = (e: MouseEvent) => {
-      const mode = useGameStore.getState().cameraMode;
+      const store = useGameStore.getState();
+      if (store.screen !== 'playing' || store.isAnyModalOpen()) return;
 
-      if (mode === 'first_person') {
+      if (store.cameraMode === 'first_person') {
         if (document.pointerLockElement === dom) {
           const sensitivity = 0.0021;
           fpRef.current.yaw -= e.movementX * sensitivity;
@@ -254,7 +352,10 @@ export function CameraRig() {
     };
 
     const onWheel = (e: WheelEvent) => {
-      if (useGameStore.getState().cameraMode !== 'strategic') return;
+      const store = useGameStore.getState();
+      if (store.screen !== 'playing' || store.isAnyModalOpen() || store.cameraMode !== 'strategic') {
+        return;
+      }
       e.preventDefault();
 
       const strat = stratRef.current;
@@ -265,7 +366,6 @@ export function CameraRig() {
         MAX_ZOOM
       );
 
-      // Leggero adattamento naturale dell'inclinazione durante lo zoom
       const deltaNorm = (nextDist - strat.desiredDistance) / (MAX_ZOOM - MIN_ZOOM);
       strat.desiredDistance = nextDist;
       strat.desiredTilt = THREE.MathUtils.clamp(
@@ -281,7 +381,8 @@ export function CameraRig() {
 
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('blur', onBlur);
+    window.addEventListener('blur', clearAllInputs);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('mouseup', onMouseUp);
     window.addEventListener('mousemove', onMouseMove);
     dom.addEventListener('mousedown', onMouseDown);
@@ -292,7 +393,8 @@ export function CameraRig() {
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('blur', clearAllInputs);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('mouseup', onMouseUp);
       window.removeEventListener('mousemove', onMouseMove);
       dom.removeEventListener('mousedown', onMouseDown);
@@ -304,29 +406,44 @@ export function CameraRig() {
 
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05);
+    const store = useGameStore.getState();
+
+    // Sfondo 3D live in rotazione lenta nella Home Page
+    if (store.screen === 'menu') {
+      menuOrbitAngleRef.current += dt * 0.065;
+      const a = menuOrbitAngleRef.current;
+      camera.position.set(Math.sin(a) * 76, 30, Math.cos(a) * 76);
+      camera.lookAt(6, 1.5, 0);
+      return;
+    }
+
+    if (store.isAnyModalOpen()) return;
+
     const keys = pressedKeysRef.current;
-    const mode = useGameStore.getState().cameraMode;
+    const kb = useSettingsStore.getState().keybindings;
+    const mode = store.cameraMode;
+
+    const isSprintHeld =
+      keys.has(kb.sprint) || (kb.sprint === 'ShiftLeft' && keys.has('ShiftRight'));
 
     if (mode === 'strategic') {
       const strat = stratRef.current;
 
-      // Rotazione orbitale con Q / E
       const rotSpeed = 1.45 * dt;
       if (keys.has('KeyQ')) strat.desiredYaw += rotSpeed;
       if (keys.has('KeyE')) strat.desiredYaw -= rotSpeed;
 
-      // Pan orientato rispetto allo yaw corrente della camera
       const panBase = THREE.MathUtils.lerp(24, 72, (strat.distance - MIN_ZOOM) / (MAX_ZOOM - MIN_ZOOM));
-      const panSpeed = (keys.has('ShiftLeft') || keys.has('ShiftRight') ? panBase * 2 : panBase) * dt;
+      const panSpeed = (isSprintHeld ? panBase * 2 : panBase) * dt;
 
       forwardVec.set(-Math.sin(strat.yaw), 0, -Math.cos(strat.yaw));
       rightVec.set(Math.cos(strat.yaw), 0, -Math.sin(strat.yaw));
       moveVec.set(0, 0, 0);
 
-      if (keys.has('KeyW') || keys.has('ArrowUp')) moveVec.add(forwardVec);
-      if (keys.has('KeyS') || keys.has('ArrowDown')) moveVec.sub(forwardVec);
-      if (keys.has('KeyD') || keys.has('ArrowRight')) moveVec.add(rightVec);
-      if (keys.has('KeyA') || keys.has('ArrowLeft')) moveVec.sub(rightVec);
+      if (keys.has(kb.moveForward) || keys.has('ArrowUp')) moveVec.add(forwardVec);
+      if (keys.has(kb.moveBackward) || keys.has('ArrowDown')) moveVec.sub(forwardVec);
+      if (keys.has(kb.moveRight) || keys.has('ArrowRight')) moveVec.add(rightVec);
+      if (keys.has(kb.moveLeft) || keys.has('ArrowLeft')) moveVec.sub(rightVec);
 
       if (moveVec.lengthSq() > 0) {
         moveVec.normalize().multiplyScalar(panSpeed);
@@ -334,7 +451,6 @@ export function CameraRig() {
         strat.desiredZ = THREE.MathUtils.clamp(strat.desiredZ + moveVec.z, -STRATEGIC_BOUND, STRATEGIC_BOUND);
       }
 
-      // Damping esponenziale fluido
       const damp = 1 - Math.exp(-10 * dt);
       strat.targetX = THREE.MathUtils.lerp(strat.targetX, strat.desiredX, damp);
       strat.targetZ = THREE.MathUtils.lerp(strat.targetZ, strat.desiredZ, damp);
@@ -368,18 +484,17 @@ export function CameraRig() {
 
     // --- Modalità Prima Persona ---
     const fp = fpRef.current;
-    const speedMult = getSpeedConfig(useGameStore.getState().speedLevel).multiplier;
-    const isSprinting = keys.has('ShiftLeft') || keys.has('ShiftRight');
-    const walkSpeed = (isSprinting ? 13.5 : 7.2) * speedMult * dt;
+    const speedMult = getSpeedConfig(store.speedLevel).multiplier;
+    const walkSpeed = (isSprintHeld ? 13.5 : 7.2) * speedMult * dt;
 
     forwardVec.set(-Math.sin(fp.yaw), 0, -Math.cos(fp.yaw));
     rightVec.set(Math.cos(fp.yaw), 0, -Math.sin(fp.yaw));
     moveVec.set(0, 0, 0);
 
-    if (keys.has('KeyW') || keys.has('ArrowUp')) moveVec.add(forwardVec);
-    if (keys.has('KeyS') || keys.has('ArrowDown')) moveVec.sub(forwardVec);
-    if (keys.has('KeyD') || keys.has('ArrowRight')) moveVec.add(rightVec);
-    if (keys.has('KeyA') || keys.has('ArrowLeft')) moveVec.sub(rightVec);
+    if (keys.has(kb.moveForward) || keys.has('ArrowUp')) moveVec.add(forwardVec);
+    if (keys.has(kb.moveBackward) || keys.has('ArrowDown')) moveVec.sub(forwardVec);
+    if (keys.has(kb.moveRight) || keys.has('ArrowRight')) moveVec.add(rightVec);
+    if (keys.has(kb.moveLeft) || keys.has('ArrowLeft')) moveVec.sub(rightVec);
 
     if (moveVec.lengthSq() > 0) {
       moveVec.normalize().multiplyScalar(walkSpeed);
@@ -387,7 +502,6 @@ export function CameraRig() {
       const nextZ = THREE.MathUtils.clamp(fp.z + moveVec.z, -FP_BOUND, FP_BOUND);
       const minWalkableY = GAME_CONFIG.world.waterLevel - 0.15;
 
-      // Blocco ingresso in acqua profonda con scivolamento lungo la riva
       if (getTerrainHeight(nextX, nextZ) >= minWalkableY) {
         fp.x = nextX;
         fp.z = nextZ;
@@ -398,8 +512,7 @@ export function CameraRig() {
       }
     }
 
-    // Salto con gravità morbida
-    if (keys.has('Space') && fp.grounded) {
+    if (keys.has(kb.jump) && fp.grounded) {
       fp.velY = 7.4;
       fp.grounded = false;
     }

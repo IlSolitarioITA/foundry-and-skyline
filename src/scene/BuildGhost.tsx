@@ -105,7 +105,7 @@ export function BuildGhost() {
     const onMouseDown = (e: MouseEvent) => {
       const build = useBuildStore.getState();
       const game = useGameStore.getState();
-      if (game.upgradeModalOpen) return;
+      if (game.screen !== 'playing' || game.isAnyModalOpen()) return;
 
       if (e.button === 2 && (build.selectedBuilding !== null || build.demolishMode)) {
         build.cancelBuildMode();
@@ -164,7 +164,7 @@ export function BuildGhost() {
     const game = useGameStore.getState();
     const active = build.selectedBuilding !== null || build.demolishMode;
 
-    if (!active || game.upgradeModalOpen) {
+    if (!active || game.screen !== 'playing' || game.isAnyModalOpen()) {
       group.visible = false;
       hoveredCellRef.current = null;
       return;
@@ -250,7 +250,14 @@ export function BuildGhost() {
       }
     }
 
-    const validation = validatePlacement(bType, gx, gz, factorySim.buildings, game.worldNodes);
+    const validation = validatePlacement(
+      bType,
+      gx,
+      gz,
+      factorySim.buildings,
+      game.worldNodes,
+      game.unlockedTechs
+    );
     const canAfford = game.canAffordCost(def.cost);
     const isValid = validation.valid && canAfford;
 

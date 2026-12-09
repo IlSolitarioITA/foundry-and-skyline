@@ -3,6 +3,7 @@ import { RESOURCE_DEFS, type RawResourceType } from '../config/resources';
 import { getDistanceToRiver, getTerrainHeight, getTerrainSlope } from './terrain';
 
 export type ResourceNodeType = RawResourceType;
+export type WorldNodeState = 'alive' | 'stump' | 'regrowing' | 'depleted';
 
 export interface WorldNode {
   id: string;
@@ -13,8 +14,10 @@ export interface WorldNode {
   scale: number;
   rotationY: number;
   alive: boolean;
+  state: WorldNodeState;
+  growthProgress: number;
+  regrowRemainingSec: number;
   instanceIndex: number;
-  respawnAt?: number;
 }
 
 export interface ResourceNodeMeta {
@@ -123,6 +126,9 @@ export function generateWorldNodes(): WorldNode[] {
       scale,
       rotationY: rand() * Math.PI * 2,
       alive: true,
+      state: 'alive',
+      growthProgress: 1,
+      regrowRemainingSec: 0,
       instanceIndex,
     });
     placedCoords.push([x, z, minClearance]);

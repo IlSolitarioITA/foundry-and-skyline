@@ -6,6 +6,7 @@ import {
 } from '../config/buildings';
 import { GAME_CONFIG } from '../config/gameConfig';
 import type { RawResourceType, ResourceType } from '../config/resources';
+import { GAME_MODE_DEFS, type GameMode, type TechId } from '../config/techTree';
 import {
   INITIAL_CITY_STATS,
   computeCityStats,
@@ -72,6 +73,8 @@ export interface FactoryTickCallbacks {
   onDeliverToBase: (resource: ResourceType) => void;
   consumeCoalFromGlobal: () => boolean;
   onCollectTaxes: (amount: number) => void;
+  gameMode: GameMode;
+  unlockedTechs: TechId[];
 }
 
 export interface PlacementValidation {
@@ -174,7 +177,8 @@ export function validatePlacement(
   gx: number,
   gz: number,
   buildings: Map<string, PlacedBuilding>,
-  worldNodes: WorldNode[]
+  worldNodes: WorldNode[],
+  unlockedTechs: TechId[] = []
 ): PlacementValidation {
   const def = BUILDING_DEFS[type];
   const fp = def.footprint;
@@ -211,7 +215,8 @@ export function validatePlacement(
   const center = getBuildingWorldCenter(gx, gz, fp);
 
   if (type === 'miner') {
-    const mineral = findNearestMineralNode(center.x, center.z, worldNodes, 5.2);
+    const minerRange = unlockedTechs.includes('valley_expansion') ? 6.8 : 5.2;
+    const mineral = findNearestMineralNode(center.x, center.z, worldNodes, minerRange);
     if (!mineral) {
       return { valid: false, reason: 'Posiziona sopra o vicino a un giacimento minerale' };
     }
@@ -235,6 +240,12 @@ export function tickFactory(
   dt: number,
   callbacks: FactoryTickCallbacks
 ): void {
+  const { gameMode, unlockedTechs } = callbacks;
+  const hasAutoAdv = unlockedTechs.includes('advanced_automation');
+  const hasFastLog = unlockedTechs.includes('fast_logistics');
+  const hasCleanEnergy = unlockedTechs.includes('clean_energy');
+  const hasValleyExp = unlockedTechs.includes('valley_expansion');
+
   // 1. Calcolo rete elettrica (Domanda vs Offerta su edifici univoci)
   let demandKw = 0;
   let supplyKw = 0;
@@ -246,9 +257,9 @@ export function tickFactory(
 
     if (b.type === 'solar_panel') {
       b.active = true;
-      supplyKw += def.powerGenKw;
+      supplyKw += Math.round(def.powerGenKw * (hasCleanEnergy ? 1.5 : 1.0));
     } else if (b.type === 'coal_generator') {
-      if (b.fuelTimer <= 0 && callbacks.consumeCoalFromGlobal()) {
+      if (b.fuelTimer <= 0 && (gameMode === 'creative' || callbacks.consumeCoalFromGlobal())) {
         b.fuelTimer += 8.0;
       }
       if (b.fuelTimer > 0) {
@@ -261,7 +272,10 @@ export function tickFactory(
     }
   }
 
-  const efficiency = demandKw <= 0 ? 1 : Math.min(1, supplyKw / demandKw);
+  let efficiency = demandKw <= 0 ? 1 : Math.min(1, supplyKw / demandKw);
+  if (efficiency < 1 && gameMode === 'hard') {
+    efficiency = Math.pow(efficiency, GAME_MODE_DEFS.hard.powerDeficitPenalty);
+  }
   sim.power.demandKw = demandKw;
   sim.power.supplyKw = supplyKw;
   sim.power.efficiency = efficiency;
@@ -270,7 +284,13 @@ export function tickFactory(
   sim.cityRecomputeTimer += dt;
   if (sim.cityRecomputeTimer >= 0.5) {
     sim.cityRecomputeTimer = 0;
-    sim.city = computeCityStats(sim.uniqueBuildings, sim.buildings, efficiency);
+    sim.city = computeCityStats(
+      sim.uniqueBuildings,
+      sim.buildings,
+      efficiency,
+      gameMode,
+      unlockedTechs
+    );
   }
 
   if (sim.city.taxPer10s > 0) {
@@ -329,7 +349,8 @@ export function tickFactory(
       continue;
     }
 
-    item.progress += BELT_SPEED_CELLS_PER_SEC * dt;
+    const beltSpeed = BELT_SPEED_CELLS_PER_SEC * (hasFastLog ? 1.35 : 1.0);
+    item.progress += beltSpeed * dt;
     if (item.progress < 1) continue;
 
     const [dgx, dgz] = rotationToDelta(belt.rotation);
@@ -398,8 +419,9 @@ export function tickFactory(
     return acceptIntoMachine(target, resource);
   };
 
-  // 4. Tick macchinari produttivi (scalati con efficienza elettrica + bonus operai/felicità)
+  // 4. Tick macchinari produttivi (scalati con efficienza elettrica + bonus operai/felicità + tecnologie)
   const effectiveDt = dt * efficiency * sim.city.industrySpeedMultiplier;
+  const autoMult = hasAutoAdv ? 1.25 : 1.0;
 
   for (let i = 0; i < sim.uniqueBuildings.length; i++) {
     const b = sim.uniqueBuildings[i];
@@ -410,7 +432,14 @@ export function tickFactory(
         continue;
       }
       b.active = true;
-      b.progress += effectiveDt;
+      const rareBoost =
+        hasValleyExp &&
+        (b.extractResource === 'crystal' ||
+          b.extractResource === 'iron' ||
+          b.extractResource === 'copper')
+          ? 1.35
+          : 1.0;
+      b.progress += effectiveDt * autoMult * rareBoost;
       if (b.progress >= 2.5) {
         if (tryOutputFromBuilding(b, b.extractResource)) {
           b.progress = 0;
@@ -428,7 +457,7 @@ export function tickFactory(
       }
       if (b.inputItem === 'wood') {
         b.active = true;
-        b.progress += effectiveDt;
+        b.progress += effectiveDt * autoMult;
         if (b.progress >= 2.0) {
           if (tryOutputFromBuilding(b, 'plank')) {
             b.inputItem = null;
@@ -439,7 +468,7 @@ export function tickFactory(
         }
       } else if (b.nearTrees) {
         b.active = true;
-        b.progress += effectiveDt;
+        b.progress += effectiveDt * autoMult;
         if (b.progress >= 2.5) {
           if (tryOutputFromBuilding(b, 'wood')) {
             b.progress = 0;

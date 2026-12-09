@@ -22,8 +22,10 @@ import {
   type BuildingType,
 } from '../config/buildings';
 import { RESOURCE_DEFS, RESOURCE_ORDER } from '../config/resources';
+import { scaleCostForMode } from '../config/techTree';
 import { useBuildStore } from '../store/useBuildStore';
 import { useGameStore } from '../store/useGameStore';
+import { formatKeyCode, useSettingsStore } from '../store/useSettingsStore';
 
 function BuildingIcon({ type }: { type: BuildingType }) {
   switch (type) {
@@ -70,18 +72,12 @@ export function BuildBar() {
   const rotateClockwise = useBuildStore((s) => s.rotateClockwise);
   const cancelBuildMode = useBuildStore((s) => s.cancelBuildMode);
 
-  const money = useGameStore((s) => s.money);
-  const inventory = useGameStore((s) => s.inventory);
-  const storage = useGameStore((s) => s.storage);
+  const gameMode = useGameStore((s) => s.gameMode);
+  const canAffordCost = useGameStore((s) => s.canAffordCost);
+  const kb = useSettingsStore((s) => s.keybindings);
 
   const canAfford = (type: BuildingType): boolean => {
-    const cost = BUILDING_DEFS[type].cost;
-    if (money < cost.money) return false;
-    for (const res of RESOURCE_ORDER) {
-      const req = cost.resources[res] ?? 0;
-      if (req > 0 && inventory[res] + storage[res] < req) return false;
-    }
-    return true;
+    return canAffordCost(BUILDING_DEFS[type].cost);
   };
 
   if (!buildBarOpen) {
@@ -89,13 +85,16 @@ export function BuildBar() {
       <div className="pointer-events-auto fixed bottom-3 left-1/2 z-30 -translate-x-1/2">
         <button
           type="button"
-          onClick={toggleBuildBar}
+          onClick={(e) => {
+            e.currentTarget.blur();
+            toggleBuildBar();
+          }}
           className="flex items-center gap-2 rounded-lg border border-slate-700/80 bg-slate-950/85 px-4 py-2 text-xs font-semibold text-slate-100 shadow-xl backdrop-blur-md transition hover:border-sky-500/70 hover:bg-slate-900"
         >
           <Hammer className="h-3.5 w-3.5 text-sky-400" />
           <span>Costruisci</span>
           <kbd className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
-            B
+            {formatKeyCode(kb.toggleBuild)}
           </kbd>
         </button>
       </div>
@@ -122,12 +121,18 @@ export function BuildBar() {
                 <span className="font-semibold text-sky-300">{activeDef.name}</span>
                 <span className="hidden text-slate-400 sm:inline">· {activeDef.description}</span>
                 <span className="font-mono text-[11px] text-slate-300">
-                  (${activeDef.cost.money}
-                  {RESOURCE_ORDER.map((res) => {
-                    const req = activeDef.cost.resources[res] ?? 0;
-                    return req > 0 ? `, ${req} ${RESOURCE_DEFS[res].name}` : '';
-                  }).join('')}
-                  )
+                  {gameMode === 'creative' ? (
+                    '(Gratis · Creativa)'
+                  ) : (
+                    <>
+                      (${scaleCostForMode(activeDef.cost, gameMode).money}
+                      {RESOURCE_ORDER.map((res) => {
+                        const req = scaleCostForMode(activeDef.cost, gameMode).resources[res] ?? 0;
+                        return req > 0 ? `, ${req} ${RESOURCE_DEFS[res].name}` : '';
+                      }).join('')}
+                      )
+                    </>
+                  )}
                 </span>
               </>
             )
@@ -148,7 +153,10 @@ export function BuildBar() {
         <div className="flex flex-col gap-1 pr-1">
           <button
             type="button"
-            onClick={() => setActiveCategory('industry')}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              setActiveCategory('industry');
+            }}
             className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition ${
               activeCategory === 'industry'
                 ? 'border-amber-400/70 bg-amber-500/20 text-amber-200'
@@ -160,7 +168,10 @@ export function BuildBar() {
           </button>
           <button
             type="button"
-            onClick={() => setActiveCategory('city')}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              setActiveCategory('city');
+            }}
             className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition ${
               activeCategory === 'city'
                 ? 'border-sky-400/70 bg-sky-500/20 text-sky-200'
@@ -184,7 +195,10 @@ export function BuildBar() {
             <button
               key={type}
               type="button"
-              onClick={() => selectBuilding(active ? null : type)}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                selectBuilding(active ? null : type);
+              }}
               title={`${def.name}: ${def.description}`}
               className={`group relative flex min-w-[78px] flex-col items-center gap-1 rounded-lg border px-2.5 py-1.5 text-center transition ${
                 active
@@ -217,21 +231,29 @@ export function BuildBar() {
         {/* Ruota 90° */}
         <button
           type="button"
-          onClick={rotateClockwise}
+          onClick={(e) => {
+            e.currentTarget.blur();
+            rotateClockwise();
+          }}
           disabled={!selectedBuilding}
-          title="Ruota edificio di 90° (tasto R)"
+          title={`Ruota edificio di 90° (${formatKeyCode(kb.rotateBuilding)})`}
           className="flex flex-col items-center justify-center gap-0.5 rounded-lg border border-slate-800 bg-slate-900/80 px-2.5 py-1.5 text-slate-200 transition hover:border-slate-600 hover:bg-slate-800 disabled:opacity-40"
         >
           <RotateCw className="h-3.5 w-3.5 text-sky-400" />
           <span className="font-mono text-[10px]">{rotation}°</span>
-          <span className="font-mono text-[9px] text-slate-400">[R]</span>
+          <span className="font-mono text-[9px] text-slate-400">
+            [{formatKeyCode(kb.rotateBuilding)}]
+          </span>
         </button>
 
         {/* Demolisci */}
         <button
           type="button"
-          onClick={toggleDemolishMode}
-          title="Modalità Demolisci con rimborso 100% (tasto X)"
+          onClick={(e) => {
+            e.currentTarget.blur();
+            toggleDemolishMode();
+          }}
+          title={`Modalità Demolisci con rimborso 100% (${formatKeyCode(kb.toggleDemolish)})`}
           className={`flex flex-col items-center justify-center gap-0.5 rounded-lg border px-2.5 py-1.5 transition ${
             demolishMode
               ? 'border-rose-500 bg-rose-500/20 text-rose-200'
@@ -240,7 +262,9 @@ export function BuildBar() {
         >
           <Trash2 className="h-3.5 w-3.5" />
           <span className="text-[10px] font-medium">Demolisci</span>
-          <span className="font-mono text-[9px] text-slate-400">[X]</span>
+          <span className="font-mono text-[9px] text-slate-400">
+            [{formatKeyCode(kb.toggleDemolish)}]
+          </span>
         </button>
       </div>
     </div>

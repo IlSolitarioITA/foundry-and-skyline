@@ -5,7 +5,9 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { getProceduralPBR } from '../assets/proceduralTextures';
 import type { PlacedBuilding } from '../engine/factoryEngine';
 import { MAX_TRAFFIC_VEHICLES, tickTraffic } from '../engine/trafficEngine';
+import { timeSyncState } from '../store/timeState';
 import { factorySim, useBuildStore } from '../store/useBuildStore';
+import { useGameStore } from '../store/useGameStore';
 
 const dummy = new THREE.Object3D();
 const tempColor = new THREE.Color();
@@ -146,14 +148,23 @@ export function TrafficRenderer() {
   }, [assets]);
 
   useFrame((_, delta) => {
-    const dt = Math.min(delta, 0.05);
-    tickTraffic(
-      factorySim.traffic,
-      dt,
-      factorySim.buildings,
-      roadCellsRef.current,
-      factorySim.city.residentialCount
-    );
+    const game = useGameStore.getState();
+    const simActive = game.screen === 'playing' && !game.pauseMenuOpen && game.timeSpeed > 0;
+    const dt = simActive ? Math.min(delta, 0.05) * game.timeSpeed : 0;
+
+    // Fari veicoli più intensi al tramonto/notte (Bloom)
+    assets.headLightMat.emissiveIntensity = THREE.MathUtils.lerp(0.45, 2.8, timeSyncState.nightFactor);
+    assets.tailLightMat.emissiveIntensity = THREE.MathUtils.lerp(0.45, 2.2, timeSyncState.nightFactor);
+
+    if (dt > 0) {
+      tickTraffic(
+        factorySim.traffic,
+        dt,
+        factorySim.buildings,
+        roadCellsRef.current,
+        factorySim.city.residentialCount
+      );
+    }
 
     const bodyMesh = bodyRef.current;
     const cabinMesh = cabinRef.current;

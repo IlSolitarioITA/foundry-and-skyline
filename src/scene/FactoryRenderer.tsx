@@ -10,6 +10,7 @@ import {
   type PlacedBuilding,
 } from '../engine/factoryEngine';
 import { getTerrainHeight, gridToWorld } from '../engine/terrain';
+import { buildingSpawnTimestamps } from '../store/harvestFeedback';
 import { factorySim, useBuildStore } from '../store/useBuildStore';
 import { useGameStore } from '../store/useGameStore';
 
@@ -104,10 +105,13 @@ export function FactoryRenderer() {
   const beltItemsRef = useRef<THREE.InstancedMesh>(null);
   const smokeRef = useRef<THREE.InstancedMesh>(null);
 
-  // Refs per animazioni macchinari (punte trivelle, lame segherie, bocche fornaci)
+  // Refs per animazioni macchinari (posa elastica, punte trivelle, lame segherie, bocche fornaci, volani)
+  const machineGroupRefs = useRef<Map<string, THREE.Group>>(new Map());
   const drillBitRefs = useRef<Map<string, THREE.Mesh>>(new Map());
   const sawBladeRefs = useRef<Map<string, THREE.Mesh>>(new Map());
   const furnaceGlowRefs = useRef<Map<string, THREE.Mesh>>(new Map());
+  const coalFlywheelRefs = useRef<Map<string, THREE.Mesh>>(new Map());
+  const animClockRef = useRef(0);
 
   const simAccumRef = useRef(0);
   const powerSyncAccumRef = useRef(0);
@@ -147,7 +151,8 @@ export function FactoryRenderer() {
 
   const assets = useMemo(() => {
     const asphalt = getProceduralPBR('asphalt');
-    const rock = getProceduralPBR('rock');
+    const steel = getProceduralPBR('brushed_steel');
+    const concrete = getProceduralPBR('concrete');
     const dirt = getProceduralPBR('dirt');
     const beltTex = createConveyorBeltTexture();
 
@@ -161,66 +166,78 @@ export function FactoryRenderer() {
     const smokeGeo = new THREE.DodecahedronGeometry(0.28, 0);
 
     const steelDarkMat = new THREE.MeshStandardMaterial({
-      color: '#2d3642',
-      normalMap: rock.normalMap,
-      roughnessMap: rock.roughnessMap,
-      roughness: 0.45,
-      metalness: 0.78,
+      color: '#343e4c',
+      map: steel.map,
+      normalMap: steel.normalMap,
+      normalScale: new THREE.Vector2(0.18, 0.18),
+      roughnessMap: steel.roughnessMap,
+      roughness: 0.48,
+      metalness: 0.72,
     });
 
     const steelLightMat = new THREE.MeshStandardMaterial({
-      color: '#8e99a8',
-      normalMap: rock.normalMap,
-      roughness: 0.32,
-      metalness: 0.86,
+      color: '#9aa6b5',
+      map: steel.map,
+      normalMap: steel.normalMap,
+      normalScale: new THREE.Vector2(0.16, 0.16),
+      roughness: 0.36,
+      metalness: 0.82,
     });
 
     const conveyorBeltMat = new THREE.MeshStandardMaterial({
       color: '#ffffff',
       map: beltTex,
       normalMap: asphalt.normalMap,
+      normalScale: new THREE.Vector2(0.2, 0.2),
       roughnessMap: asphalt.roughnessMap,
-      roughness: 0.72,
-      metalness: 0.12,
+      roughness: 0.78,
+      metalness: 0.1,
     });
 
     const beltItemMat = new THREE.MeshStandardMaterial({
       color: '#ffffff',
-      normalMap: rock.normalMap,
-      roughnessMap: rock.roughnessMap,
-      roughness: 0.38,
-      metalness: 0.45,
+      normalMap: steel.normalMap,
+      normalScale: new THREE.Vector2(0.18, 0.18),
+      roughnessMap: steel.roughnessMap,
+      roughness: 0.44,
+      metalness: 0.38,
     });
 
     const minerAccentMat = new THREE.MeshStandardMaterial({
       color: '#e08e26',
-      normalMap: rock.normalMap,
-      roughness: 0.42,
-      metalness: 0.55,
+      map: steel.map,
+      normalMap: steel.normalMap,
+      normalScale: new THREE.Vector2(0.18, 0.18),
+      roughness: 0.48,
+      metalness: 0.42,
     });
 
     const sawmillAccentMat = new THREE.MeshStandardMaterial({
       color: '#2e8b57',
-      normalMap: rock.normalMap,
-      roughness: 0.48,
-      metalness: 0.42,
+      map: steel.map,
+      normalMap: steel.normalMap,
+      normalScale: new THREE.Vector2(0.18, 0.18),
+      roughness: 0.52,
+      metalness: 0.35,
     });
 
     const timberMat = new THREE.MeshStandardMaterial({
       color: '#7f5838',
       map: dirt.map,
       normalMap: dirt.normalMap,
+      normalScale: new THREE.Vector2(0.25, 0.25),
       roughnessMap: dirt.roughnessMap,
       roughness: 0.9,
     });
 
     const furnaceBodyMat = new THREE.MeshStandardMaterial({
-      color: '#3f3b3b',
-      map: rock.map,
-      normalMap: rock.normalMap,
-      roughnessMap: rock.roughnessMap,
-      roughness: 0.78,
-      metalness: 0.45,
+      color: '#4a4545',
+      map: concrete.map,
+      normalMap: concrete.normalMap,
+      normalScale: new THREE.Vector2(0.26, 0.26),
+      roughnessMap: concrete.roughnessMap,
+      roughness: 0.84,
+      metalness: 0.32,
     });
 
     const furnaceGlowMat = new THREE.MeshStandardMaterial({
@@ -232,10 +249,12 @@ export function FactoryRenderer() {
     });
 
     const coalGenMat = new THREE.MeshStandardMaterial({
-      color: '#475569',
-      normalMap: rock.normalMap,
-      roughness: 0.5,
-      metalness: 0.65,
+      color: '#4e5c6e',
+      map: steel.map,
+      normalMap: steel.normalMap,
+      normalScale: new THREE.Vector2(0.2, 0.2),
+      roughness: 0.52,
+      metalness: 0.58,
     });
 
     const solarPanelMat = new THREE.MeshPhysicalMaterial({
@@ -328,19 +347,24 @@ export function FactoryRenderer() {
 
   // Loop 3D: simulazione 20 Hz, animazione UV nastri, interpolazione oggetti, rotori e fumo (zero useState)
   useFrame((_, delta) => {
-    const dt = Math.min(delta, 0.08);
+    const game = useGameStore.getState();
+    const paused = game.screen !== 'playing' || game.pauseMenuOpen || game.timeSpeed === 0;
+    const dt = paused ? 0 : Math.min(delta, 0.08) * game.timeSpeed;
 
     // 1. Simulazione fabbrica + città a timestep fisso 20 Hz
-    simAccumRef.current += dt;
-    while (simAccumRef.current >= FACTORY_FIXED_DT) {
-      simAccumRef.current -= FACTORY_FIXED_DT;
-      const game = useGameStore.getState();
-      const sellMult = 1 + factorySim.city.marketSellBonus;
-      tickFactory(factorySim, FACTORY_FIXED_DT, {
-        onDeliverToBase: (res) => game.deliverResourceToBase(res, sellMult),
-        consumeCoalFromGlobal: game.consumeCoalFromGlobal,
-        onCollectTaxes: game.collectTaxes,
-      });
+    if (dt > 0) {
+      simAccumRef.current += dt;
+      while (simAccumRef.current >= FACTORY_FIXED_DT) {
+        simAccumRef.current -= FACTORY_FIXED_DT;
+        const sellMult = 1 + factorySim.city.marketSellBonus;
+        tickFactory(factorySim, FACTORY_FIXED_DT, {
+          onDeliverToBase: (res) => game.deliverResourceToBase(res, sellMult),
+          consumeCoalFromGlobal: game.consumeCoalFromGlobal,
+          onCollectTaxes: game.collectTaxes,
+          gameMode: game.gameMode,
+          unlockedTechs: game.unlockedTechs,
+        });
+      }
     }
 
     // Sincronizza KPI energia e città verso HUD ogni 0.25s (solo se variati)
@@ -400,22 +424,47 @@ export function FactoryRenderer() {
       if (itemMesh.instanceColor) itemMesh.instanceColor.needsUpdate = true;
     }
 
-    // 4. Animazioni macchinari (punta trivella, lama segheria, bocca fornace)
+    // 4. Animazioni posa elastica (0.25s) e macchinari vivi (trivelle, segherie, fornaci, generatori)
+    animClockRef.current += dt;
+    const nowPerf = performance.now();
+
     factorySim.buildings.forEach((b) => {
+      const grp = machineGroupRefs.current.get(b.id);
+      if (grp) {
+        const spawnTs = buildingSpawnTimestamps.get(b.id);
+        if (spawnTs !== undefined) {
+          const elapsed = (nowPerf - spawnTs) / 250;
+          if (elapsed >= 1) {
+            grp.scale.set(1, 1, 1);
+            buildingSpawnTimestamps.delete(b.id);
+          } else {
+            const overshoot = 1 + Math.sin(elapsed * Math.PI) * 0.16;
+            const sy = Math.max(0.15, elapsed * overshoot);
+            grp.scale.set(1, sy, 1);
+          }
+        }
+      }
+
       if (b.type === 'miner') {
         const bit = drillBitRefs.current.get(b.id);
         if (bit && b.active) {
-          bit.rotation.y += dt * 10 * factorySim.power.efficiency;
+          bit.rotation.y += dt * 11 * factorySim.power.efficiency;
+          bit.position.y = 0.42 + Math.sin(animClockRef.current * 44 + b.gx) * 0.045;
         }
       } else if (b.type === 'sawmill') {
         const blade = sawBladeRefs.current.get(b.id);
         if (blade && b.active) {
-          blade.rotation.x += dt * 14 * factorySim.power.efficiency;
+          blade.rotation.x += dt * 15 * factorySim.power.efficiency;
         }
       } else if (b.type === 'furnace') {
         const glow = furnaceGlowRefs.current.get(b.id);
         if (glow) {
           glow.visible = b.active;
+        }
+      } else if (b.type === 'coal_generator') {
+        const wheel = coalFlywheelRefs.current.get(b.id);
+        if (wheel && b.active) {
+          wheel.rotation.x += dt * 9.5;
         }
       }
     });
@@ -513,7 +562,15 @@ export function FactoryRenderer() {
       {machines.map((b) => {
         const rotY = rotToRadY(b.rotation);
         return (
-          <group key={b.id} position={[b.x, b.y, b.z]} rotation={[0, rotY, 0]}>
+          <group
+            key={b.id}
+            ref={(el) => {
+              if (el) machineGroupRefs.current.set(b.id, el);
+              else machineGroupRefs.current.delete(b.id);
+            }}
+            position={[b.x, b.y, b.z]}
+            rotation={[0, rotY, 0]}
+          >
             {b.type === 'miner' && (
               <group>
                 {/* Basamento */}
@@ -618,6 +675,19 @@ export function FactoryRenderer() {
                 </mesh>
                 <mesh material={assets.minerAccentMat} position={[0.4, 1.05, 0.68]}>
                   <boxGeometry args={[0.45, 0.35, 0.08]} />
+                </mesh>
+                {/* Volano rotante del generatore */}
+                <mesh
+                  ref={(el) => {
+                    if (el) coalFlywheelRefs.current.set(b.id, el);
+                    else coalFlywheelRefs.current.delete(b.id);
+                  }}
+                  material={assets.steelLightMat}
+                  position={[0.78, 0.92, 0]}
+                  rotation={[0, 0, Math.PI / 2]}
+                  castShadow
+                >
+                  <cylinderGeometry args={[0.36, 0.36, 0.14, 10]} />
                 </mesh>
               </group>
             )}

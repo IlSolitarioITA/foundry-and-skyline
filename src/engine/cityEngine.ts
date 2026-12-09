@@ -1,4 +1,5 @@
 import { BUILDING_DEFS } from '../config/buildings';
+import { GAME_MODE_DEFS, type GameMode, type TechId } from '../config/techTree';
 import { cellKey, type PlacedBuilding } from './factoryEngine';
 
 export type RoadShape = 'isolated' | 'deadend' | 'straight' | 'corner' | 't_junction' | 'cross';
@@ -123,8 +124,16 @@ export function isBuildingConnectedToRoad(
 export function computeCityStats(
   uniqueBuildings: PlacedBuilding[],
   cellMap: Map<string, PlacedBuilding>,
-  powerEfficiency: number
+  powerEfficiency: number,
+  gameMode: GameMode = 'classic',
+  unlockedTechs: TechId[] = []
 ): CityStats {
+  const modeCfg = GAME_MODE_DEFS[gameMode];
+  const hasCleanEnergy = unlockedTechs.includes('clean_energy');
+  const hasModernUrbanism = unlockedTechs.includes('modern_urbanism');
+  const popMult = hasModernUrbanism ? 1.25 : 1.0;
+  const taxTechMult = hasModernUrbanism ? 1.2 : 1.0;
+
   let population = 0;
   let workersRequired = 0;
   let roadCount = 0;
@@ -147,7 +156,7 @@ export function computeCityStats(
     } else if (b.type === 'house_small' || b.type === 'apartment') {
       residentials.push(b);
       residentialCount++;
-      population += def.residentsCapacity;
+      population += Math.round(def.residentsCapacity * popMult);
     } else if (b.type === 'park') {
       parks.push(b);
     } else if (b.type === 'market') {
@@ -171,14 +180,16 @@ export function computeCityStats(
     h.connectedToRoad = connected;
     if (!connected) disconnectedHouses++;
 
-    // Calcolo inquinamento locale dalle industrie vicine
+    // Calcolo inquinamento locale dalle industrie vicine (scalato per Modalità & Energia Pulita)
     let localPollution = 0;
     for (let p = 0; p < polluters.length; p++) {
       const src = polluters[p];
       const srcDef = BUILDING_DEFS[src.type];
       const dist = Math.hypot(h.x - src.x, h.z - src.z);
       if (dist < srcDef.pollutionRadius) {
-        localPollution += srcDef.pollutionAmount * (1 - dist / srcDef.pollutionRadius);
+        let amt = srcDef.pollutionAmount * modeCfg.pollutionMultiplier;
+        if (hasCleanEnergy && src.type === 'furnace') amt *= 0.75;
+        localPollution += amt * (1 - dist / srcDef.pollutionRadius);
       }
     }
 
@@ -205,7 +216,8 @@ export function computeCityStats(
     }
 
     const roadPenalty = connected ? 0 : 18;
-    const powerPenalty = powerEfficiency < 0.99 ? (1 - powerEfficiency) * 20 : 0;
+    const powerPenalty =
+      powerEfficiency < 0.99 ? (1 - powerEfficiency) * 20 * modeCfg.powerDeficitPenalty : 0;
     const marketHapBonus = nearMarket ? 8 : 0;
 
     const houseHappiness = Math.max(
@@ -216,8 +228,8 @@ export function computeCityStats(
     totalHappiness += houseHappiness;
     totalPollution += localPollution;
 
-    // Tasse: dimezzate se scollegate dalla strada, +35% se vicino a un Mercato
-    let tax = def.baseTaxPer10s;
+    // Tasse: dimezzate se scollegate dalla strada, +35% se vicino a un Mercato, +20% Urbanistica Moderna
+    let tax = def.baseTaxPer10s * taxTechMult * modeCfg.incomeMultiplier;
     if (!connected) tax *= 0.5;
     if (nearMarket) tax *= 1.35;
     tax *= 0.7 + (houseHappiness / 100) * 0.4;

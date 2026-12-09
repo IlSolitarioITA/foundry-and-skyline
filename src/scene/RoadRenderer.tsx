@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { getProceduralPBR } from '../assets/proceduralTextures';
 import { getRoadTileInfo } from '../engine/cityEngine';
+import { timeSyncState } from '../store/timeState';
 import { factorySim, useBuildStore } from '../store/useBuildStore';
 
 const MAX_ROADS = 900;
@@ -225,6 +227,11 @@ export function RoadRenderer() {
     poleMesh.instanceMatrix.needsUpdate = true;
     bulbMesh.instanceMatrix.needsUpdate = true;
   }, [buildingsVersion]);
+
+  // Accensione automatica lampioni al calare della sera (zero PointLight extra, Bloom calibrato)
+  useFrame(() => {
+    assets.bulbMat.emissiveIntensity = THREE.MathUtils.lerp(0.18, 2.65, timeSyncState.nightFactor);
+  });
 
   return (
     <group name="road-network">

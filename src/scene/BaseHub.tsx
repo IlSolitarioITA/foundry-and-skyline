@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { getProceduralPBR } from '../assets/proceduralTextures';
 import { getTerrainHeight } from '../engine/terrain';
 import { cameraSyncState } from '../store/targetingState';
+import { timeSyncState } from '../store/timeState';
 import { useGameStore } from '../store/useGameStore';
 
 export const BASE_HUB_POSITION: readonly [number, number] = [0, 0];
@@ -21,49 +22,59 @@ export function BaseHub() {
 
   const materials = useMemo(() => {
     const asphalt = getProceduralPBR('asphalt');
-    const rock = getProceduralPBR('rock');
+    const concrete = getProceduralPBR('concrete');
+    const steel = getProceduralPBR('brushed_steel');
+    const corrugated = getProceduralPBR('corrugated_metal');
     const dirt = getProceduralPBR('dirt');
 
     const padMat = new THREE.MeshStandardMaterial({
       color: '#464d56',
       map: asphalt.map,
       normalMap: asphalt.normalMap,
+      normalScale: new THREE.Vector2(0.25, 0.25),
       roughnessMap: asphalt.roughnessMap,
-      roughness: 0.85,
-      metalness: 0.05,
+      roughness: 0.88,
+      metalness: 0.04,
     });
 
     const concreteMat = new THREE.MeshStandardMaterial({
-      color: '#9aa3ad',
-      map: rock.map,
-      normalMap: rock.normalMap,
-      roughnessMap: rock.roughnessMap,
+      color: '#b4bcc6',
+      map: concrete.map,
+      normalMap: concrete.normalMap,
+      normalScale: new THREE.Vector2(0.22, 0.22),
+      roughnessMap: concrete.roughnessMap,
       roughness: 0.9,
       metalness: 0.02,
     });
 
     const steelDarkMat = new THREE.MeshStandardMaterial({
-      color: '#2b3440',
-      normalMap: rock.normalMap,
-      roughnessMap: rock.roughnessMap,
-      roughness: 0.42,
-      metalness: 0.78,
+      color: '#343e4c',
+      map: steel.map,
+      normalMap: steel.normalMap,
+      normalScale: new THREE.Vector2(0.18, 0.18),
+      roughnessMap: steel.roughnessMap,
+      roughness: 0.46,
+      metalness: 0.72,
     });
 
     const roofMat = new THREE.MeshStandardMaterial({
-      color: '#4c5b6b',
-      normalMap: rock.normalMap,
-      roughnessMap: rock.roughnessMap,
-      roughness: 0.48,
-      metalness: 0.65,
+      color: '#5a6a7b',
+      map: corrugated.map,
+      normalMap: corrugated.normalMap,
+      normalScale: new THREE.Vector2(0.24, 0.24),
+      roughnessMap: corrugated.roughnessMap,
+      roughness: 0.56,
+      metalness: 0.55,
     });
 
     const containerMat = new THREE.MeshStandardMaterial({
-      color: '#1e5b88',
-      normalMap: rock.normalMap,
-      roughnessMap: rock.roughnessMap,
-      roughness: 0.5,
-      metalness: 0.58,
+      color: '#226597',
+      map: corrugated.map,
+      normalMap: corrugated.normalMap,
+      normalScale: new THREE.Vector2(0.28, 0.28),
+      roughnessMap: corrugated.roughnessMap,
+      roughness: 0.58,
+      metalness: 0.42,
     });
 
     const crateMat = new THREE.MeshStandardMaterial({
@@ -117,10 +128,16 @@ export function BaseHub() {
     };
   }, [materials]);
 
-  // Controllo prossimità giocatore al Deposito Base + pulsazione zona scarico (zero useState)
+  // Controllo prossimità giocatore al Deposito Base + luci notturne (zero useState)
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05);
     pulseRef.current += dt * 2.2;
+
+    materials.warmLampMat.emissiveIntensity = THREE.MathUtils.lerp(
+      0.45,
+      2.6,
+      timeSyncState.nightFactor
+    );
 
     if (beaconRingRef.current) {
       const s = 1 + Math.sin(pulseRef.current) * 0.035;

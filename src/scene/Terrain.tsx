@@ -137,9 +137,11 @@ export function Terrain() {
       color: '#ffffff',
       map: grass.map,
       normalMap: grass.normalMap,
+      normalScale: new THREE.Vector2(0.35, 0.35),
       roughnessMap: grass.roughnessMap,
-      roughness: 0.92,
+      roughness: 0.95,
       metalness: 0.0,
+      envMapIntensity: 0.32,
     });
 
     mat.onBeforeCompile = (shader) => {
@@ -211,13 +213,14 @@ export function Terrain() {
         .replace(
           '#include <map_fragment>',
           `#ifdef USE_MAP
-            vec2 wUv = vTerrainWorldPos.xz * 0.12;
-            vec2 rockUv = vTerrainWorldPos.xz * 0.085;
+            vec2 wUv = vTerrainWorldPos.xz * 0.14;
+            vec2 detailUv = vTerrainWorldPos.xz * 0.56;
+            vec2 rockUv = vTerrainWorldPos.xz * 0.095;
 
-            vec4 cGrass = texture2D(uGrassMap, wUv);
-            vec4 cSand  = texture2D(uSandMap, wUv * 1.15);
+            vec4 cGrass = mix(texture2D(uGrassMap, wUv), texture2D(uGrassMap, detailUv), 0.34);
+            vec4 cSand  = mix(texture2D(uSandMap, wUv * 1.15), texture2D(uSandMap, detailUv * 0.85), 0.25);
             vec4 cRock  = texture2D(uRockMap, rockUv);
-            vec4 cDirt  = texture2D(uDirtMap, wUv * 1.05);
+            vec4 cDirt  = mix(texture2D(uDirtMap, wUv * 1.05), texture2D(uDirtMap, detailUv * 0.9), 0.25);
 
             vec4 w = vSplat;
             vec3 blendedColor = cGrass.rgb * w.x + cSand.rgb * w.y + cRock.rgb * w.z + cDirt.rgb * w.w;

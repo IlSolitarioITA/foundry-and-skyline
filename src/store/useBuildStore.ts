@@ -15,10 +15,18 @@ import {
   createFactorySimulation,
   getBuildingWorldCenter,
   validatePlacement,
+  type BeltItem,
   type PlacedBuilding,
 } from '../engine/factoryEngine';
+import { audioEngine } from '../engine/audioEngine';
 import { getTerrainHeight } from '../engine/terrain';
-import { emitAlertToast, emitFloatingPopup } from './harvestFeedback';
+import {
+  emitAlertToast,
+  emitFloatingPopup,
+  emitFractureBurst,
+  emitHarvestBurst,
+  markBuildingSpawned,
+} from './harvestFeedback';
 import { useGameStore } from './useGameStore';
 
 /**
@@ -59,6 +67,7 @@ interface BuildState {
   ) => boolean;
   demolishAt: (gx: number, gz: number) => boolean;
   syncSimulationStats: () => void;
+  resetAndHydrateFactory: (buildings: PlacedBuilding[], beltItems: BeltItem[]) => void;
 }
 
 export const useBuildStore = create<BuildState>((set, get) => ({
@@ -124,7 +133,14 @@ export const useBuildStore = create<BuildState>((set, get) => ({
 
   placeBuilding: (type, gx, gz, rotation, silentError = false) => {
     const game = useGameStore.getState();
-    const validation = validatePlacement(type, gx, gz, factorySim.buildings, game.worldNodes);
+    const validation = validatePlacement(
+      type,
+      gx,
+      gz,
+      factorySim.buildings,
+      game.worldNodes,
+      game.unlockedTechs
+    );
 
     if (!validation.valid) {
       if (!silentError && validation.reason) {
@@ -170,10 +186,21 @@ export const useBuildStore = create<BuildState>((set, get) => ({
       }
     }
     factorySim.uniqueBuildings.push(placed);
+    markBuildingSpawned(placed.id);
+    audioEngine.playBuildPlace();
+    emitHarvestBurst({
+      x: center.x,
+      y: y + 0.18,
+      z: center.z,
+      color: '#a39684',
+      count: fp === 2 ? 10 : 5,
+    });
     factorySim.city = computeCityStats(
       factorySim.uniqueBuildings,
       factorySim.buildings,
-      factorySim.power.efficiency
+      factorySim.power.efficiency,
+      game.gameMode,
+      game.unlockedTechs
     );
 
     set((state) => ({
@@ -196,11 +223,30 @@ export const useBuildStore = create<BuildState>((set, get) => ({
     const uIdx = factorySim.uniqueBuildings.findIndex((b) => b.id === existing.id);
     if (uIdx !== -1) factorySim.uniqueBuildings.splice(uIdx, 1);
 
-    useGameStore.getState().refundCost(def.cost);
+    const game = useGameStore.getState();
+    game.refundCost(def.cost);
+    audioEngine.playDemolish();
+    emitFractureBurst({
+      x: existing.x,
+      y: existing.y + 0.65,
+      z: existing.z,
+      color: '#7f8a98',
+      count: existing.footprint === 2 ? 12 : 7,
+      spread: existing.footprint === 2 ? 1.35 : 0.95,
+    });
+    emitHarvestBurst({
+      x: existing.x,
+      y: existing.y + 0.35,
+      z: existing.z,
+      color: '#9c9284',
+      count: existing.footprint === 2 ? 12 : 6,
+    });
     factorySim.city = computeCityStats(
       factorySim.uniqueBuildings,
       factorySim.buildings,
-      factorySim.power.efficiency
+      factorySim.power.efficiency,
+      game.gameMode,
+      game.unlockedTechs
     );
 
     set((state) => ({
@@ -238,5 +284,60 @@ export const useBuildStore = create<BuildState>((set, get) => ({
         cityStats: { ...city },
       });
     }
+  },
+
+  resetAndHydrateFactory: (buildings, beltItems) => {
+    // Pulizia totale di edifici, nastri, traffico e timer (zero residui tra slot)
+    factorySim.buildings.clear();
+    factorySim.uniqueBuildings.length = 0;
+    factorySim.beltItems.length = 0;
+    factorySim.traffic.vehicles.length = 0;
+    factorySim.taxTimer = 0;
+    factorySim.cityRecomputeTimer = 0;
+    factorySim.power = { demandKw: 0, supplyKw: 0, efficiency: 1 };
+
+    let maxBuildingNum = 0;
+    for (let i = 0; i < buildings.length; i++) {
+      const b: PlacedBuilding = { ...buildings[i] };
+      const numMatch = Number(b.id.replace('bld-', ''));
+      if (!Number.isNaN(numMatch) && numMatch > maxBuildingNum) {
+        maxBuildingNum = numMatch;
+      }
+      for (let dx = 0; dx < b.footprint; dx++) {
+        for (let dz = 0; dz < b.footprint; dz++) {
+          factorySim.buildings.set(cellKey(b.gx + dx, b.gz + dz), b);
+        }
+      }
+      factorySim.uniqueBuildings.push(b);
+    }
+    nextBuildingId = Math.max(1, maxBuildingNum + 1);
+
+    let maxItemId = 0;
+    for (let i = 0; i < beltItems.length; i++) {
+      const it: BeltItem = { ...beltItems[i] };
+      if (it.id > maxItemId) maxItemId = it.id;
+      factorySim.beltItems.push(it);
+    }
+    factorySim.nextItemId = maxItemId + 1;
+
+    const game = useGameStore.getState();
+    factorySim.city = computeCityStats(
+      factorySim.uniqueBuildings,
+      factorySim.buildings,
+      1,
+      game.gameMode,
+      game.unlockedTechs
+    );
+
+    set((state) => ({
+      selectedBuilding: null,
+      demolishMode: false,
+      rotation: 0,
+      buildingsVersion: state.buildingsVersion + 1,
+      powerDemandKw: 0,
+      powerSupplyKw: 0,
+      powerEfficiency: 1,
+      cityStats: { ...factorySim.city },
+    }));
   },
 }));

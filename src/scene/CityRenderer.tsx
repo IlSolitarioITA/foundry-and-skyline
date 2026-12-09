@@ -1,8 +1,11 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { getProceduralPBR } from '../assets/proceduralTextures';
 import type { GridRotation } from '../config/buildings';
 import type { PlacedBuilding } from '../engine/factoryEngine';
+import { buildingSpawnTimestamps } from '../store/harvestFeedback';
+import { timeSyncState } from '../store/timeState';
 import { factorySim, useBuildStore } from '../store/useBuildStore';
 
 function rotToRadY(rot: GridRotation): number {
@@ -26,6 +29,7 @@ function rotToRadY(rot: GridRotation): number {
 export function CityRenderer() {
   const buildingsVersion = useBuildStore((s) => s.buildingsVersion);
   const disconnectedCount = useBuildStore((s) => s.cityStats.disconnectedHouses);
+  const cityGroupRefs = useRef<Map<string, THREE.Group>>(new Map());
 
   const cityBuildings = useMemo(() => {
     void buildingsVersion;
@@ -46,45 +50,53 @@ export function CityRenderer() {
   }, [buildingsVersion, disconnectedCount]);
 
   const mats = useMemo(() => {
-    const rock = getProceduralPBR('rock');
+    const concreteTex = getProceduralPBR('concrete');
+    const steelTex = getProceduralPBR('brushed_steel');
     const dirt = getProceduralPBR('dirt');
     const grass = getProceduralPBR('grass');
-    const asphalt = getProceduralPBR('asphalt');
+    const foliage = getProceduralPBR('foliage');
 
     const concrete = new THREE.MeshStandardMaterial({
-      color: '#a3adb8',
-      map: rock.map,
-      normalMap: rock.normalMap,
-      roughnessMap: rock.roughnessMap,
+      color: '#b4bcc6',
+      map: concreteTex.map,
+      normalMap: concreteTex.normalMap,
+      normalScale: new THREE.Vector2(0.22, 0.22),
+      roughnessMap: concreteTex.roughnessMap,
       roughness: 0.9,
     });
 
     const houseWall = new THREE.MeshStandardMaterial({
-      color: '#e8e0d5',
-      normalMap: rock.normalMap,
-      roughnessMap: rock.roughnessMap,
-      roughness: 0.85,
+      color: '#ede5da',
+      map: concreteTex.map,
+      normalMap: concreteTex.normalMap,
+      normalScale: new THREE.Vector2(0.16, 0.16),
+      roughnessMap: concreteTex.roughnessMap,
+      roughness: 0.88,
     });
 
     const houseRoof = new THREE.MeshStandardMaterial({
       color: '#a84a36',
-      normalMap: rock.normalMap,
-      roughnessMap: rock.roughnessMap,
-      roughness: 0.78,
+      normalMap: concreteTex.normalMap,
+      normalScale: new THREE.Vector2(0.22, 0.22),
+      roughness: 0.82,
     });
 
     const aptWall = new THREE.MeshStandardMaterial({
-      color: '#cfd8e3',
-      normalMap: rock.normalMap,
-      roughnessMap: rock.roughnessMap,
-      roughness: 0.72,
-      metalness: 0.08,
+      color: '#d8e0ea',
+      map: concreteTex.map,
+      normalMap: concreteTex.normalMap,
+      normalScale: new THREE.Vector2(0.18, 0.18),
+      roughnessMap: concreteTex.roughnessMap,
+      roughness: 0.78,
+      metalness: 0.06,
     });
 
     const aptAccent = new THREE.MeshStandardMaterial({
-      color: '#3b4d63',
-      normalMap: asphalt.normalMap,
-      roughness: 0.55,
+      color: '#3e5169',
+      map: steelTex.map,
+      normalMap: steelTex.normalMap,
+      normalScale: new THREE.Vector2(0.18, 0.18),
+      roughness: 0.52,
       metalness: 0.45,
     });
 
@@ -100,36 +112,44 @@ export function CityRenderer() {
       color: '#7c5333',
       map: dirt.map,
       normalMap: dirt.normalMap,
+      normalScale: new THREE.Vector2(0.24, 0.24),
       roughnessMap: dirt.roughnessMap,
-      roughness: 0.9,
+      roughness: 0.92,
     });
 
     const parkLawn = new THREE.MeshStandardMaterial({
       color: '#5ca34b',
       map: grass.map,
       normalMap: grass.normalMap,
+      normalScale: new THREE.Vector2(0.25, 0.25),
       roughnessMap: grass.roughnessMap,
-      roughness: 0.88,
+      roughness: 0.94,
+      envMapIntensity: 0.25,
     });
 
     const treeCanopy = new THREE.MeshStandardMaterial({
-      color: '#357a38',
-      map: grass.map,
-      normalMap: grass.normalMap,
-      roughnessMap: grass.roughnessMap,
-      roughness: 0.86,
+      color: '#3b823f',
+      map: foliage.map,
+      normalMap: foliage.normalMap,
+      normalScale: new THREE.Vector2(0.2, 0.2),
+      roughnessMap: foliage.roughnessMap,
+      roughness: 0.92,
+      metalness: 0.0,
+      envMapIntensity: 0.25,
     });
 
     const marketAwningA = new THREE.MeshStandardMaterial({
       color: '#d97706',
-      normalMap: rock.normalMap,
-      roughness: 0.7,
+      normalMap: concreteTex.normalMap,
+      normalScale: new THREE.Vector2(0.15, 0.15),
+      roughness: 0.78,
     });
 
     const marketAwningB = new THREE.MeshStandardMaterial({
       color: '#0284c7',
-      normalMap: rock.normalMap,
-      roughness: 0.7,
+      normalMap: concreteTex.normalMap,
+      normalScale: new THREE.Vector2(0.15, 0.15),
+      roughness: 0.78,
     });
 
     const warningBeacon = new THREE.MeshStandardMaterial({
@@ -162,6 +182,27 @@ export function CityRenderer() {
     };
   }, [mats]);
 
+  // Finestre calde notturne + animazione elastica di posa 0.25s (zero useState)
+  useFrame(() => {
+    mats.warmWindow.emissiveIntensity = THREE.MathUtils.lerp(0.2, 2.25, timeSyncState.nightFactor);
+
+    if (buildingSpawnTimestamps.size > 0) {
+      const nowPerf = performance.now();
+      cityGroupRefs.current.forEach((grp, id) => {
+        const spawnTs = buildingSpawnTimestamps.get(id);
+        if (spawnTs === undefined) return;
+        const elapsed = (nowPerf - spawnTs) / 250;
+        if (elapsed >= 1) {
+          grp.scale.set(1, 1, 1);
+          buildingSpawnTimestamps.delete(id);
+        } else {
+          const overshoot = 1 + Math.sin(elapsed * Math.PI) * 0.14;
+          grp.scale.set(1, Math.max(0.15, elapsed * overshoot), 1);
+        }
+      });
+    }
+  });
+
   return (
     <group name="city-buildings">
       {cityBuildings.map((b) => {
@@ -170,7 +211,15 @@ export function CityRenderer() {
           (b.type === 'house_small' || b.type === 'apartment') && b.connectedToRoad === false;
 
         return (
-          <group key={b.id} position={[b.x, b.y, b.z]} rotation={[0, rotY, 0]}>
+          <group
+            key={b.id}
+            ref={(el) => {
+              if (el) cityGroupRefs.current.set(b.id, el);
+              else cityGroupRefs.current.delete(b.id);
+            }}
+            position={[b.x, b.y, b.z]}
+            rotation={[0, rotY, 0]}
+          >
             {/* Casa Residenziale (2x2 celle = 4x4m) */}
             {b.type === 'house_small' && (
               <group>
