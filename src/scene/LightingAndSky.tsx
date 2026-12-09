@@ -28,6 +28,7 @@ export function LightingAndSky() {
 
   return (
     <>
+      <color attach="background" args={['#5ea4e5']} />
       <fogExp2
         attach="fog"
         args={[GAME_CONFIG.atmosphere.fogColor, GAME_CONFIG.atmosphere.fogDensity]}
@@ -36,10 +37,10 @@ export function LightingAndSky() {
       <Sky
         distance={450000}
         sunPosition={[sx, sy, sz]}
-        turbidity={1.6}
-        rayleigh={2.15}
-        mieCoefficient={0.0022}
-        mieDirectionalG={0.78}
+        turbidity={0.65}
+        rayleigh={0.85}
+        mieCoefficient={0.0012}
+        mieDirectionalG={0.72}
       />
 
       <Environment resolution={256} frames={1}>

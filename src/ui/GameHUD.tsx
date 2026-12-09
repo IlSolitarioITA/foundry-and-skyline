@@ -1,16 +1,36 @@
 import { useState } from 'react';
-import { Activity, Building2, Compass, Eye, Map as MapIcon, Settings } from 'lucide-react';
+import {
+  Activity,
+  Backpack,
+  Building2,
+  Coins,
+  Compass,
+  Eye,
+  Map as MapIcon,
+  Pickaxe,
+  Settings,
+  Wrench,
+} from 'lucide-react';
 import { GAME_CONFIG } from '../config/gameConfig';
+import {
+  RESOURCE_DEFS,
+  RESOURCE_ORDER,
+  getBackpackConfig,
+  getToolConfig,
+  getTotalInventoryCount,
+} from '../config/resources';
 import { useGameStore } from '../store/useGameStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { GraphicsSettingsModal } from './GraphicsSettingsModal';
+import { HarvestFeedbackOverlay } from './HarvestFeedbackOverlay';
 import { NodeTargetTooltip } from './NodeTargetTooltip';
 import { StatsOverlay } from './StatsOverlay';
+import { UpgradeModal } from './UpgradeModal';
 
 /**
- * HUD Desktop pulito stile Cities: Skylines:
- * barra superiore sottile, toggle Doppia Telecamera (V), mirino 1ª persona,
- * tooltip nodi risorse, monitor FPS/Draw Calls e Impostazioni Grafiche.
+ * HUD Desktop stile Cities: Skylines:
+ * barra superiore compatta con Soldi ($), Zaino, risorse, Tier Attrezzo,
+ * pulsanti Vendi / Officina [U] / Telecamera [V] / Grafica, mirino 1ª persona e feedback raccolta.
  */
 export function GameHUD() {
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -21,7 +41,21 @@ export function GameHUD() {
 
   const cameraMode = useGameStore((s) => s.cameraMode);
   const pointerLocked = useGameStore((s) => s.pointerLocked);
+  const nearBaseHub = useGameStore((s) => s.nearBaseHub);
+  const money = useGameStore((s) => s.money);
+  const inventory = useGameStore((s) => s.inventory);
+  const storage = useGameStore((s) => s.storage);
+  const toolLevel = useGameStore((s) => s.toolLevel);
+  const backpackLevel = useGameStore((s) => s.backpackLevel);
+
   const toggleCameraMode = useGameStore((s) => s.toggleCameraMode);
+  const sellAllInventory = useGameStore((s) => s.sellAllInventory);
+  const toggleUpgradeModal = useGameStore((s) => s.toggleUpgradeModal);
+
+  const tool = getToolConfig(toolLevel);
+  const backpackCap = getBackpackConfig(backpackLevel).capacity;
+  const backpackUsed = getTotalInventoryCount(inventory);
+  const backpackRatio = backpackUsed / backpackCap;
 
   const presetLabel =
     preset === 'ultra'
@@ -36,32 +70,102 @@ export function GameHUD() {
 
   return (
     <>
-      {/* Barra superiore sottile */}
-      <header className="pointer-events-auto fixed top-0 right-0 left-0 z-30 flex h-11 items-center justify-between border-b border-slate-700/60 bg-slate-950/75 px-4 text-slate-100 backdrop-blur-md">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2">
+      {/* Barra superiore compatta */}
+      <header className="pointer-events-auto fixed top-0 right-0 left-0 z-30 flex h-11 items-center justify-between gap-2 border-b border-slate-700/60 bg-slate-950/80 px-3.5 text-slate-100 backdrop-blur-md">
+        {/* Sinistra: Titolo + Economia & Risorse */}
+        <div className="flex items-center gap-3 overflow-x-auto">
+          <div className="flex shrink-0 items-center gap-2">
             <div className="flex h-6 w-6 items-center justify-center rounded bg-sky-500/20 text-sky-400">
               <Building2 className="h-3.5 w-3.5" />
             </div>
-            <span className="text-sm font-semibold tracking-wide text-slate-100">
+            <span className="hidden text-sm font-semibold tracking-wide text-slate-100 lg:inline">
               {GAME_CONFIG.title}
             </span>
           </div>
 
-          <span className="rounded border border-slate-700/80 bg-slate-900/80 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
-            {GAME_CONFIG.version}
-          </span>
+          <div className="hidden h-4 w-px bg-slate-700/70 lg:block" />
 
-          <div className="hidden h-4 w-px bg-slate-700/70 md:block" />
+          {/* Soldi ($) */}
+          <div
+            className="flex shrink-0 items-center gap-1.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 font-mono text-xs font-semibold text-emerald-300"
+            title="Denaro disponibile"
+          >
+            <Coins className="h-3.5 w-3.5 text-emerald-400" />
+            <span>${money}</span>
+          </div>
 
-          <span className="hidden text-xs text-slate-400 md:inline">
-            Mappa {GAME_CONFIG.world.size}×{GAME_CONFIG.world.size}m · Griglia{' '}
-            {GAME_CONFIG.world.gridResolution}×{GAME_CONFIG.world.gridResolution} ({GAME_CONFIG.world.cellSize}m)
-          </span>
+          {/* Zaino (usato/max) */}
+          <div
+            className={`flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 font-mono text-xs font-medium ${
+              backpackRatio >= 1
+                ? 'border-rose-500/60 bg-rose-500/15 text-rose-200'
+                : backpackRatio >= 0.8
+                  ? 'border-amber-500/50 bg-amber-500/15 text-amber-200'
+                  : 'border-slate-700/80 bg-slate-900/80 text-slate-200'
+            }`}
+            title="Capienza Zaino"
+          >
+            <Backpack className="h-3.5 w-3.5 text-sky-400" />
+            <span>
+              {backpackUsed}/{backpackCap}
+            </span>
+          </div>
+
+          {/* Attrezzo Tier */}
+          <div
+            className="hidden shrink-0 items-center gap-1.5 rounded-md border border-slate-700/80 bg-slate-900/80 px-2.5 py-1 text-xs text-slate-200 xl:flex"
+            title={tool.description}
+          >
+            <Pickaxe className="h-3.5 w-3.5 text-amber-400" />
+            <span className="font-mono text-[11px] text-amber-300">T{tool.level}</span>
+            <span className="text-slate-300">{tool.name}</span>
+          </div>
+
+          {/* Risorse principali possedute */}
+          <div className="hidden items-center gap-2.5 rounded-md border border-slate-800/90 bg-slate-900/65 px-2.5 py-1 font-mono text-[11px] md:flex">
+            {RESOURCE_ORDER.map((res) => {
+              const def = RESOURCE_DEFS[res];
+              const qty = inventory[res] + storage[res];
+              return (
+                <div key={res} className="flex items-center gap-1" title={`${def.name} ($${def.sellValue})`}>
+                  <span
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: def.uiColor }}
+                  />
+                  <span className={qty > 0 ? 'font-semibold text-slate-100' : 'text-slate-500'}>
+                    {qty}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          {/* Toggle Doppia Telecamera */}
+        {/* Destra: Azioni rapide & Controlli */}
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={sellAllInventory}
+            className="flex items-center gap-1.5 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-200 transition hover:bg-emerald-500/25"
+            title="Vendi tutte le risorse nello zaino"
+          >
+            <Coins className="h-3.5 w-3.5" />
+            <span>Vendi</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleUpgradeModal}
+            className="flex items-center gap-1.5 rounded-md border border-amber-500/45 bg-amber-500/15 px-2.5 py-1 text-xs font-medium text-amber-200 transition hover:bg-amber-500/25"
+            title="Apri Officina Upgrade (tasto U)"
+          >
+            <Wrench className="h-3.5 w-3.5" />
+            <span>Officina</span>
+            <kbd className="rounded bg-slate-900/80 px-1 font-mono text-[10px] text-amber-300">
+              U
+            </kbd>
+          </button>
+
           <button
             type="button"
             onClick={toggleCameraMode}
@@ -77,41 +181,38 @@ export function GameHUD() {
             ) : (
               <MapIcon className="h-3.5 w-3.5 text-sky-400" />
             )}
-            <span>{isFirstPerson ? '1ª Persona' : 'Strategica'}</span>
-            <kbd className="rounded bg-slate-800 px-1.5 py-0.2 font-mono text-[10px] text-slate-300">
-              V
-            </kbd>
+            <span className="hidden sm:inline">{isFirstPerson ? '1ª Persona' : 'Strategica'}</span>
+            <kbd className="rounded bg-slate-800 px-1 font-mono text-[10px] text-slate-300">V</kbd>
           </button>
 
           <button
             type="button"
             onClick={() => setShowStats(!showStats)}
-            className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition ${
+            className={`flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium transition ${
               showStats
                 ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
                 : 'border-slate-700/80 bg-slate-900/70 text-slate-400 hover:text-slate-200'
             }`}
-            title="Attiva/Disattiva HUD FPS e Draw Calls"
+            title="Attiva/Disattiva Telemetria"
           >
             <Activity className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Telemetria</span>
           </button>
 
           <button
             type="button"
             onClick={() => setSettingsOpen(true)}
-            className="flex items-center gap-1.5 rounded-md border border-slate-700/80 bg-slate-900/80 px-3 py-1 text-xs font-medium text-slate-200 transition hover:border-sky-500/60 hover:bg-slate-800"
+            className="flex items-center gap-1.5 rounded-md border border-slate-700/80 bg-slate-900/80 px-2.5 py-1 text-xs font-medium text-slate-200 transition hover:border-sky-500/60 hover:bg-slate-800"
           >
             <Settings className="h-3.5 w-3.5 text-sky-400" />
-            <span>Grafica</span>
-            <span className="rounded bg-slate-800 px-1.5 py-0.2 text-[10px] text-sky-300">
+            <span className="hidden sm:inline">Grafica</span>
+            <span className="rounded bg-slate-800 px-1.5 text-[10px] text-sky-300">
               {presetLabel}
             </span>
           </button>
         </div>
       </header>
 
-      {/* Monitor FPS / Draw Calls / Triangoli */}
+      {/* Monitor FPS / Draw Calls / Triangoli / Nodi */}
       <StatsOverlay />
 
       {/* Mirino minimalista e badge discreto in 1ª Persona */}
@@ -138,29 +239,47 @@ export function GameHUD() {
         </>
       )}
 
+      {/* Prompt contestuale quando sei vicino al Deposito Base in 1ª Persona */}
+      {isFirstPerson && nearBaseHub && (
+        <div className="pointer-events-none fixed bottom-24 left-1/2 z-30 -translate-x-1/2 rounded-lg border border-amber-400/50 bg-slate-950/85 px-4 py-2 text-xs text-slate-100 shadow-xl backdrop-blur-md">
+          <span className="font-semibold text-amber-300">Deposito Base</span> ·{' '}
+          <kbd className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px]">E</kbd> Deposita
+          in Magazzino ·{' '}
+          <kbd className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px]">F</kbd> Vendi
+          Zaino ·{' '}
+          <kbd className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px]">U</kbd> Officina
+        </div>
+      )}
+
       {/* Tooltip nodo risorsa mirato */}
       <NodeTargetTooltip />
+
+      {/* Popup fluttuanti raccolta & avvisi */}
+      <HarvestFeedbackOverlay />
 
       {/* Suggerimento controlli camera in basso a sinistra */}
       <footer className="pointer-events-none fixed bottom-3 left-4 z-20 flex items-center gap-2 rounded-lg border border-slate-700/60 bg-slate-950/65 px-3 py-1.5 text-[11px] text-slate-300 backdrop-blur-md">
         <Compass className="h-3.5 w-3.5 text-sky-400" />
         {isFirstPerson ? (
           <span>
-            <strong className="font-medium text-slate-100">WASD:</strong> Cammina ·{' '}
-            <strong className="font-medium text-slate-100">Shift:</strong> Corri ·{' '}
-            <strong className="font-medium text-slate-100">Spazio:</strong> Salta ·{' '}
-            <strong className="font-medium text-slate-100">Click:</strong> Mouse Look ·{' '}
+            <strong className="font-medium text-slate-100">Click Sx (Tieni):</strong> Scava/Taglia ·{' '}
+            <strong className="font-medium text-slate-100">WASD/Shift/Spazio:</strong> Muovi ·{' '}
+            <strong className="font-medium text-slate-100">U:</strong> Officina ·{' '}
             <strong className="font-medium text-slate-100">V:</strong> Strategica
           </span>
         ) : (
           <span>
-            <strong className="font-medium text-slate-100">WASD / Frecce:</strong> Pan (Shift ×2) ·{' '}
-            <strong className="font-medium text-slate-100">Q / E o Dx:</strong> Orbita &amp; Tilt ·{' '}
-            <strong className="font-medium text-slate-100">Rotella:</strong> Zoom ·{' '}
+            <strong className="font-medium text-slate-100">Click Sx su Nodo:</strong> Scava ·{' '}
+            <strong className="font-medium text-slate-100">WASD:</strong> Pan ·{' '}
+            <strong className="font-medium text-slate-100">Q/E o Dx:</strong> Orbita ·{' '}
+            <strong className="font-medium text-slate-100">U:</strong> Officina ·{' '}
             <strong className="font-medium text-slate-100">V:</strong> 1ª Persona
           </span>
         )}
       </footer>
+
+      {/* Modale Officina Upgrade */}
+      <UpgradeModal />
 
       {/* Modale Impostazioni Grafiche */}
       <GraphicsSettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />

@@ -7,6 +7,7 @@ export interface RuntimeStats {
   frameTimeMs: number;
   drawCalls: number;
   triangles: number;
+  activeNodes: number;
   geometries: number;
   textures: number;
 }
@@ -16,6 +17,7 @@ export const runtimeStats: RuntimeStats = {
   frameTimeMs: 16.6,
   drawCalls: 0,
   triangles: 0,
+  activeNodes: 0,
   geometries: 0,
   textures: 0,
 };

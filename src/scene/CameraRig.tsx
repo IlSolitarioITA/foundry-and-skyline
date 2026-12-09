@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { GAME_CONFIG } from '../config/gameConfig';
+import { getSpeedConfig } from '../config/resources';
 import { getTerrainHeight } from '../engine/terrain';
 import { useGameStore } from '../store/useGameStore';
 import { cameraSyncState } from '../store/targetingState';
@@ -115,10 +116,34 @@ export function CameraRig() {
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if (e.code === 'KeyV' && !e.repeat) {
-        useGameStore.getState().toggleCameraMode();
+      const store = useGameStore.getState();
+
+      if (e.code === 'KeyU' && !e.repeat) {
+        const nextOpen = !store.upgradeModalOpen;
+        if (nextOpen && document.pointerLockElement === dom) {
+          document.exitPointerLock();
+        }
+        store.setUpgradeModalOpen(nextOpen);
         return;
       }
+
+      if (store.upgradeModalOpen) return;
+
+      if (e.code === 'KeyV' && !e.repeat) {
+        store.toggleCameraMode();
+        return;
+      }
+
+      if (e.code === 'KeyE' && !e.repeat && store.cameraMode === 'first_person' && store.nearBaseHub) {
+        store.depositAllToStorage();
+        return;
+      }
+
+      if (e.code === 'KeyF' && !e.repeat && store.cameraMode === 'first_person' && store.nearBaseHub) {
+        store.sellAllInventory();
+        return;
+      }
+
       pressedKeysRef.current.add(e.code);
     };
 
@@ -136,7 +161,9 @@ export function CameraRig() {
     };
 
     const onMouseDown = (e: MouseEvent) => {
-      const mode = useGameStore.getState().cameraMode;
+      const store = useGameStore.getState();
+      if (store.upgradeModalOpen) return;
+      const mode = store.cameraMode;
       if (mode === 'first_person') {
         if (e.button === 0 && document.pointerLockElement !== dom) {
           dom.requestPointerLock?.();
@@ -302,8 +329,9 @@ export function CameraRig() {
 
     // --- Modalità Prima Persona ---
     const fp = fpRef.current;
+    const speedMult = getSpeedConfig(useGameStore.getState().speedLevel).multiplier;
     const isSprinting = keys.has('ShiftLeft') || keys.has('ShiftRight');
-    const walkSpeed = (isSprinting ? 13.5 : 7.2) * dt;
+    const walkSpeed = (isSprinting ? 13.5 : 7.2) * speedMult * dt;
 
     forwardVec.set(-Math.sin(fp.yaw), 0, -Math.cos(fp.yaw));
     rightVec.set(Math.cos(fp.yaw), 0, -Math.sin(fp.yaw));

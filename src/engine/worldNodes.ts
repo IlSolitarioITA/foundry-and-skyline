@@ -1,7 +1,8 @@
 import { GAME_CONFIG } from '../config/gameConfig';
+import { RESOURCE_DEFS, type ResourceType } from '../config/resources';
 import { getDistanceToRiver, getTerrainHeight, getTerrainSlope } from './terrain';
 
-export type ResourceNodeType = 'wood' | 'stone' | 'coal' | 'iron' | 'copper' | 'crystal';
+export type ResourceNodeType = ResourceType;
 
 export interface WorldNode {
   id: string;
@@ -13,51 +14,59 @@ export interface WorldNode {
   rotationY: number;
   alive: boolean;
   instanceIndex: number;
+  respawnAt?: number;
 }
 
 export interface ResourceNodeMeta {
   label: string;
   resourceName: string;
   maxHp: number;
+  requiredTier: 1 | 2 | 3;
   badgeColor: string;
 }
 
 export const RESOURCE_NODE_META: Record<ResourceNodeType, ResourceNodeMeta> = {
   wood: {
-    label: 'Albero di Conifera',
-    resourceName: 'Legno',
-    maxHp: 60,
-    badgeColor: '#4ade80',
+    label: RESOURCE_DEFS.wood.nodeLabel,
+    resourceName: RESOURCE_DEFS.wood.name,
+    maxHp: RESOURCE_DEFS.wood.maxHp,
+    requiredTier: RESOURCE_DEFS.wood.requiredTier,
+    badgeColor: RESOURCE_DEFS.wood.uiColor,
   },
   stone: {
-    label: 'Masso di Pietra',
-    resourceName: 'Pietra',
-    maxHp: 90,
-    badgeColor: '#cbd5e1',
+    label: RESOURCE_DEFS.stone.nodeLabel,
+    resourceName: RESOURCE_DEFS.stone.name,
+    maxHp: RESOURCE_DEFS.stone.maxHp,
+    requiredTier: RESOURCE_DEFS.stone.requiredTier,
+    badgeColor: RESOURCE_DEFS.stone.uiColor,
   },
   coal: {
-    label: 'Giacimento di Carbone',
-    resourceName: 'Carbone',
-    maxHp: 100,
-    badgeColor: '#94a3b8',
+    label: RESOURCE_DEFS.coal.nodeLabel,
+    resourceName: RESOURCE_DEFS.coal.name,
+    maxHp: RESOURCE_DEFS.coal.maxHp,
+    requiredTier: RESOURCE_DEFS.coal.requiredTier,
+    badgeColor: RESOURCE_DEFS.coal.uiColor,
   },
   iron: {
-    label: 'Giacimento di Ferro',
-    resourceName: 'Ferro',
-    maxHp: 120,
-    badgeColor: '#fdba74',
+    label: RESOURCE_DEFS.iron.nodeLabel,
+    resourceName: RESOURCE_DEFS.iron.name,
+    maxHp: RESOURCE_DEFS.iron.maxHp,
+    requiredTier: RESOURCE_DEFS.iron.requiredTier,
+    badgeColor: RESOURCE_DEFS.iron.uiColor,
   },
   copper: {
-    label: 'Giacimento di Rame',
-    resourceName: 'Rame',
-    maxHp: 110,
-    badgeColor: '#fb923c',
+    label: RESOURCE_DEFS.copper.nodeLabel,
+    resourceName: RESOURCE_DEFS.copper.name,
+    maxHp: RESOURCE_DEFS.copper.maxHp,
+    requiredTier: RESOURCE_DEFS.copper.requiredTier,
+    badgeColor: RESOURCE_DEFS.copper.uiColor,
   },
   crystal: {
-    label: 'Cluster di Quarzo',
-    resourceName: 'Quarzo',
-    maxHp: 150,
-    badgeColor: '#38bdf8',
+    label: RESOURCE_DEFS.crystal.nodeLabel,
+    resourceName: RESOURCE_DEFS.crystal.name,
+    maxHp: RESOURCE_DEFS.crystal.maxHp,
+    requiredTier: RESOURCE_DEFS.crystal.requiredTier,
+    badgeColor: RESOURCE_DEFS.crystal.uiColor,
   },
 };
 

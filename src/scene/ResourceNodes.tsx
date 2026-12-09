@@ -5,11 +5,13 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { getProceduralPBR } from '../assets/proceduralTextures';
 import { hasExternalAsset, loadGeometryOrFallback } from '../assets/assetRegistry';
 import { GAME_CONFIG } from '../config/gameConfig';
+import { getToolConfig } from '../config/resources';
 import { getDistanceToRiver, getTerrainHeight, getTerrainSlope } from '../engine/terrain';
 import { type ResourceNodeType, type WorldNode } from '../engine/worldNodes';
+import { toolAnimState, triggerToolSwing } from '../store/harvestFeedback';
 import { useGameStore } from '../store/useGameStore';
 import { useSettingsStore, type FoliageDensity } from '../store/useSettingsStore';
-import { setHoveredNode } from '../store/targetingState';
+import { getHoveredNode, setHoveredNode } from '../store/targetingState';
 
 const SHRUB_COUNTS: Record<FoliageDensity, number> = {
   low: 160,
@@ -136,13 +138,17 @@ function applyWindShader(
  * - Raycast mirato (1ª persona entro 6m / Strategica via hover mouse)
  */
 export function ResourceNodes() {
-  const { camera, pointer } = useThree();
+  const { camera, pointer, gl } = useThree();
   const worldNodes = useGameStore((s) => s.worldNodes);
   const nodesVersion = useGameStore((s) => s.nodesVersion);
   const foliageDensity = useSettingsStore((s) => s.foliageDensity);
 
   const windTimeRef = useRef<{ value: number }>({ value: 0 });
   const raycastAccumRef = useRef(0);
+  const respawnAccumRef = useRef(0);
+  const hitCooldownRef = useRef(0);
+  const mouseHeldRef = useRef(false);
+  const lastShakenNodeRef = useRef<WorldNode | null>(null);
   const highlightRingRef = useRef<THREE.Mesh>(null);
 
   // Refs per InstancedMesh
@@ -463,62 +469,177 @@ export function ResourceNodes() {
     if (shrubRef.current.instanceColor) shrubRef.current.instanceColor.needsUpdate = true;
   }, [shrubs]);
 
-  // Loop 3D: vento + raycast mirato (zero useState)
+  // Input mouse sinistro per mining/taglio (click o tieni premuto)
+  useEffect(() => {
+    const dom = gl.domElement;
+
+    const onMouseDown = (e: MouseEvent) => {
+      if (e.button !== 0) return;
+      if (useGameStore.getState().upgradeModalOpen) return;
+      mouseHeldRef.current = true;
+      toolAnimState.isMiningHeld = true;
+    };
+
+    const onMouseUp = (e: MouseEvent) => {
+      if (e.button !== 0) return;
+      mouseHeldRef.current = false;
+      toolAnimState.isMiningHeld = false;
+    };
+
+    const onBlur = () => {
+      mouseHeldRef.current = false;
+      toolAnimState.isMiningHeld = false;
+    };
+
+    dom.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('mouseup', onMouseUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      dom.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('mouseup', onMouseUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [gl]);
+
+  // Loop 3D: vento, tremolio nodo colpito, mining hold/click, respawn alberi e raycast mirato (zero useState)
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05);
     windTimeRef.current.value += dt;
 
-    raycastAccumRef.current += dt;
-    if (raycastAccumRef.current < 0.05) return;
-    raycastAccumRef.current = 0;
-
-    const mode = useGameStore.getState().cameraMode;
-    if (mode === 'first_person') {
-      raycaster.setFromCamera(centerNdc, camera);
-      raycaster.far = 6.0;
-    } else {
-      raycaster.setFromCamera(pointer, camera);
-      raycaster.far = 220;
+    if (hitCooldownRef.current > 0) {
+      hitCooldownRef.current = Math.max(0, hitCooldownRef.current - dt);
     }
 
-    const targets: THREE.Object3D[] = [];
-    if (trunkRef.current) targets.push(trunkRef.current);
-    if (canopyLowRef.current) targets.push(canopyLowRef.current);
-    if (stoneRef.current) targets.push(stoneRef.current);
-    if (coalRef.current) targets.push(coalRef.current);
-    if (ironRockRef.current) targets.push(ironRockRef.current);
-    if (copperRockRef.current) targets.push(copperRockRef.current);
-    if (crystalRef.current) targets.push(crystalRef.current);
+    // Respawn lento degli alberi abbattuti (controllo ogni 2.5s)
+    respawnAccumRef.current += dt;
+    if (respawnAccumRef.current >= 2.5) {
+      respawnAccumRef.current = 0;
+      useGameStore.getState().respawnExpiredTrees(Date.now());
+    }
 
-    const hits = raycaster.intersectObjects(targets, false);
-    let matchedNode: WorldNode | null = null;
+    // Tremolio fisico temporaneo sul nodo appena colpito
+    if (toolAnimState.shakeTimer > 0 && toolAnimState.shakingNodeId) {
+      toolAnimState.shakeTimer = Math.max(0, toolAnimState.shakeTimer - dt);
+      const allNodes = useGameStore.getState().worldNodes;
+      const shaken =
+        lastShakenNodeRef.current?.id === toolAnimState.shakingNodeId
+          ? lastShakenNodeRef.current
+          : allNodes.find((n) => n.id === toolAnimState.shakingNodeId) ?? null;
+      lastShakenNodeRef.current = shaken;
 
-    for (let i = 0; i < hits.length; i++) {
-      const hit = hits[i];
-      if (hit.instanceId === undefined) continue;
-      const type = hit.object.userData.nodeType as ResourceNodeType | undefined;
-      if (!type) continue;
-      const candidate = nodesByType[type]?.[hit.instanceId];
-      if (candidate && candidate.alive) {
-        matchedNode = candidate;
-        break;
+      if (shaken && shaken.alive) {
+        const amp = (toolAnimState.shakeTimer / 0.16) * 0.09;
+        const jx = Math.sin(windTimeRef.current.value * 72) * amp;
+        const jz = Math.cos(windTimeRef.current.value * 64) * amp;
+
+        const updateSingle = (mesh: THREE.InstancedMesh | null, yStretch: number) => {
+          if (!mesh) return;
+          dummy.position.set(shaken.position[0] + jx, shaken.position[1], shaken.position[2] + jz);
+          dummy.rotation.set(0, shaken.rotationY, 0);
+          dummy.scale.set(shaken.scale, shaken.scale * yStretch, shaken.scale);
+          dummy.updateMatrix();
+          mesh.setMatrixAt(shaken.instanceIndex, dummy.matrix);
+          mesh.instanceMatrix.needsUpdate = true;
+        };
+
+        if (shaken.type === 'wood') {
+          const ySt = 0.95 + (shaken.instanceIndex % 5) * 0.06;
+          updateSingle(trunkRef.current, ySt);
+          updateSingle(canopyLowRef.current, ySt);
+          updateSingle(canopyHighRef.current, ySt);
+        } else if (shaken.type === 'stone') {
+          updateSingle(stoneRef.current, 0.72);
+        } else if (shaken.type === 'coal') {
+          updateSingle(coalRef.current, 0.78);
+        } else if (shaken.type === 'iron') {
+          updateSingle(ironRockRef.current, 0.82);
+          updateSingle(ironVeinRef.current, 0.82);
+        } else if (shaken.type === 'copper') {
+          updateSingle(copperRockRef.current, 0.82);
+          updateSingle(copperVeinRef.current, 0.82);
+        } else if (shaken.type === 'crystal') {
+          updateSingle(crystalRef.current, 1.0);
+        }
       }
     }
 
-    setHoveredNode(matchedNode);
+    // Raycast mirato (20 Hz)
+    raycastAccumRef.current += dt;
+    if (raycastAccumRef.current >= 0.05) {
+      raycastAccumRef.current = 0;
 
-    if (highlightRingRef.current) {
-      if (matchedNode) {
-        const ringRadius = matchedNode.type === 'wood' ? 1.55 : 1.35;
-        highlightRingRef.current.visible = true;
-        highlightRingRef.current.position.set(
-          matchedNode.position[0],
-          matchedNode.position[1] + 0.32,
-          matchedNode.position[2]
-        );
-        highlightRingRef.current.scale.setScalar(ringRadius * matchedNode.scale);
+      const state = useGameStore.getState();
+      const tool = getToolConfig(state.toolLevel);
+      if (state.cameraMode === 'first_person') {
+        raycaster.setFromCamera(centerNdc, camera);
+        raycaster.far = tool.range;
       } else {
-        highlightRingRef.current.visible = false;
+        raycaster.setFromCamera(pointer, camera);
+        raycaster.far = 220;
+      }
+
+      const targets: THREE.Object3D[] = [];
+      if (trunkRef.current) targets.push(trunkRef.current);
+      if (canopyLowRef.current) targets.push(canopyLowRef.current);
+      if (stoneRef.current) targets.push(stoneRef.current);
+      if (coalRef.current) targets.push(coalRef.current);
+      if (ironRockRef.current) targets.push(ironRockRef.current);
+      if (copperRockRef.current) targets.push(copperRockRef.current);
+      if (crystalRef.current) targets.push(crystalRef.current);
+
+      const hits = raycaster.intersectObjects(targets, false);
+      let matchedNode: WorldNode | null = null;
+
+      for (let i = 0; i < hits.length; i++) {
+        const hit = hits[i];
+        if (hit.instanceId === undefined) continue;
+        const type = hit.object.userData.nodeType as ResourceNodeType | undefined;
+        if (!type) continue;
+        const candidate = nodesByType[type]?.[hit.instanceId];
+        if (candidate && candidate.alive) {
+          matchedNode = candidate;
+          break;
+        }
+      }
+
+      setHoveredNode(matchedNode);
+
+      if (highlightRingRef.current) {
+        if (matchedNode) {
+          const ringRadius = matchedNode.type === 'wood' ? 1.55 : 1.35;
+          highlightRingRef.current.visible = true;
+          highlightRingRef.current.position.set(
+            matchedNode.position[0],
+            matchedNode.position[1] + 0.32,
+            matchedNode.position[2]
+          );
+          highlightRingRef.current.scale.setScalar(ringRadius * matchedNode.scale);
+        } else {
+          highlightRingRef.current.visible = false;
+        }
+      }
+    }
+
+    // Esecuzione mining / taglio quando il tasto sinistro è premuto
+    if (mouseHeldRef.current && hitCooldownRef.current <= 0) {
+      const state = useGameStore.getState();
+      if (state.upgradeModalOpen) return;
+
+      const tool = getToolConfig(state.toolLevel);
+      const target = getHoveredNode();
+
+      if (state.cameraMode === 'first_person') {
+        if (state.pointerLocked) {
+          hitCooldownRef.current = tool.cooldownSec;
+          triggerToolSwing(tool.cooldownSec * 0.82);
+          if (target && target.alive) {
+            state.hitNode(target.id);
+          }
+        }
+      } else if (target && target.alive) {
+        // In modalità strategica: scavo comodo dall'alto con cooldown leggermente più lento
+        hitCooldownRef.current = tool.cooldownSec * 1.35;
+        state.hitNode(target.id);
       }
     }
   });
