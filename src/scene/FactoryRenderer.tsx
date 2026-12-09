@@ -153,14 +153,17 @@ export function FactoryRenderer() {
     const asphalt = getProceduralPBR('asphalt');
     const steel = getProceduralPBR('brushed_steel');
     const concrete = getProceduralPBR('concrete');
+    const solarPv = getProceduralPBR('solar_pv');
     const dirt = getProceduralPBR('dirt');
     const beltTex = createConveyorBeltTexture();
 
     const conveyorFrameGeo = new THREE.BoxGeometry(1.68, 0.24, 1.98);
     conveyorFrameGeo.translate(0, 0.14, 0);
 
-    const conveyorBeltGeo = new THREE.BoxGeometry(1.42, 0.08, 2.0);
-    conveyorBeltGeo.translate(0, 0.28, 0);
+    // Superficie piana superiore del nastro con UV univoci (v=1 a -Z, v=0 a +Z)
+    const conveyorBeltGeo = new THREE.PlaneGeometry(1.42, 2.0);
+    conveyorBeltGeo.rotateX(-Math.PI / 2);
+    conveyorBeltGeo.translate(0, 0.275, 0);
 
     const beltItemGeo = new THREE.BoxGeometry(0.46, 0.24, 0.56);
     const smokeGeo = new THREE.DodecahedronGeometry(0.28, 0);
@@ -176,22 +179,22 @@ export function FactoryRenderer() {
     });
 
     const steelLightMat = new THREE.MeshStandardMaterial({
-      color: '#9aa6b5',
+      color: '#b4c0ce',
       map: steel.map,
       normalMap: steel.normalMap,
       normalScale: new THREE.Vector2(0.16, 0.16),
-      roughness: 0.36,
-      metalness: 0.82,
+      roughness: 0.34,
+      metalness: 0.85,
     });
 
     const conveyorBeltMat = new THREE.MeshStandardMaterial({
       color: '#ffffff',
       map: beltTex,
       normalMap: asphalt.normalMap,
-      normalScale: new THREE.Vector2(0.2, 0.2),
+      normalScale: new THREE.Vector2(0.18, 0.18),
       roughnessMap: asphalt.roughnessMap,
-      roughness: 0.78,
-      metalness: 0.1,
+      roughness: 0.82,
+      metalness: 0.08,
     });
 
     const beltItemMat = new THREE.MeshStandardMaterial({
@@ -203,13 +206,21 @@ export function FactoryRenderer() {
       metalness: 0.38,
     });
 
-    const minerAccentMat = new THREE.MeshStandardMaterial({
-      color: '#e08e26',
+    const minerYellowMat = new THREE.MeshStandardMaterial({
+      color: '#eab308',
       map: steel.map,
       normalMap: steel.normalMap,
-      normalScale: new THREE.Vector2(0.18, 0.18),
-      roughness: 0.48,
-      metalness: 0.42,
+      normalScale: new THREE.Vector2(0.16, 0.16),
+      roughness: 0.46,
+      metalness: 0.45,
+    });
+
+    const statusLedMat = new THREE.MeshStandardMaterial({
+      color: '#4ade80',
+      emissive: new THREE.Color('#22c55e'),
+      emissiveIntensity: 2.0,
+      roughness: 0.2,
+      toneMapped: false,
     });
 
     const sawmillAccentMat = new THREE.MeshStandardMaterial({
@@ -222,28 +233,28 @@ export function FactoryRenderer() {
     });
 
     const timberMat = new THREE.MeshStandardMaterial({
-      color: '#7f5838',
+      color: '#8c5e38',
       map: dirt.map,
       normalMap: dirt.normalMap,
-      normalScale: new THREE.Vector2(0.25, 0.25),
+      normalScale: new THREE.Vector2(0.24, 0.24),
       roughnessMap: dirt.roughnessMap,
       roughness: 0.9,
     });
 
     const furnaceBodyMat = new THREE.MeshStandardMaterial({
-      color: '#4a4545',
+      color: '#4b4340',
       map: concrete.map,
       normalMap: concrete.normalMap,
-      normalScale: new THREE.Vector2(0.26, 0.26),
+      normalScale: new THREE.Vector2(0.28, 0.28),
       roughnessMap: concrete.roughnessMap,
-      roughness: 0.84,
-      metalness: 0.32,
+      roughness: 0.86,
+      metalness: 0.25,
     });
 
     const furnaceGlowMat = new THREE.MeshStandardMaterial({
       color: '#ff9b42',
-      emissive: new THREE.Color('#ff5a14'),
-      emissiveIntensity: 2.3,
+      emissive: new THREE.Color('#ff5510'),
+      emissiveIntensity: 2.5,
       roughness: 0.2,
       toneMapped: false,
     });
@@ -258,14 +269,16 @@ export function FactoryRenderer() {
     });
 
     const solarPanelMat = new THREE.MeshPhysicalMaterial({
-      color: '#123a6f',
-      normalMap: asphalt.normalMap,
-      normalScale: new THREE.Vector2(0.15, 0.15),
-      roughness: 0.12,
-      metalness: 0.52,
+      color: '#ffffff',
+      map: solarPv.map,
+      normalMap: solarPv.normalMap,
+      normalScale: new THREE.Vector2(0.12, 0.12),
+      roughnessMap: solarPv.roughnessMap,
+      roughness: 0.15,
+      metalness: 0.25,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.06,
-      envMapIntensity: 1.65,
+      clearcoatRoughness: 0.05,
+      envMapIntensity: 1.7,
     });
 
     const smokeMat = new THREE.MeshStandardMaterial({
@@ -287,7 +300,8 @@ export function FactoryRenderer() {
       steelLightMat,
       conveyorBeltMat,
       beltItemMat,
-      minerAccentMat,
+      minerAccentMat: minerYellowMat,
+      statusLedMat,
       sawmillAccentMat,
       timberMat,
       furnaceBodyMat,
@@ -310,6 +324,7 @@ export function FactoryRenderer() {
       assets.conveyorBeltMat.dispose();
       assets.beltItemMat.dispose();
       assets.minerAccentMat.dispose();
+      assets.statusLedMat.dispose();
       assets.sawmillAccentMat.dispose();
       assets.timberMat.dispose();
       assets.furnaceBodyMat.dispose();
@@ -374,8 +389,9 @@ export function FactoryRenderer() {
       useBuildStore.getState().syncSimulationStats();
     }
 
-    // 2. Scroll UV continuo dei nastri trasportatori
-    assets.beltTex.offset.y = (assets.beltTex.offset.y - dt * 0.95) % 1;
+    // 2. Scroll UV continuo dei nastri trasportatori nella direzione corretta (+Z locale, allineato agli oggetti)
+    const beltUvSpeed = game.unlockedTechs.includes('fast_logistics') ? 0.95 * 1.35 : 0.95;
+    assets.beltTex.offset.y = (assets.beltTex.offset.y + dt * beltUvSpeed) % 1;
 
     // 3. Aggiornamento InstancedMesh degli oggetti in movimento sui nastri (con curve morbide)
     const itemMesh = beltItemsRef.current;
@@ -571,81 +587,143 @@ export function FactoryRenderer() {
             position={[b.x, b.y, b.z]}
             rotation={[0, rotY, 0]}
           >
+            {/* TRIVELLA AUTOMATICA: traliccio metallico giallo-industriale + punta elicoidale rotante + motore + scarico + LED */}
             {b.type === 'miner' && (
               <group>
-                {/* Basamento */}
-                <mesh material={assets.steelDarkMat} position={[0, 0.25, 0]} castShadow receiveShadow>
-                  <boxGeometry args={[1.75, 0.5, 1.75]} />
+                {/* Telaio basamento aperto */}
+                <mesh material={assets.steelDarkMat} position={[-0.75, 0.14, 0]} castShadow receiveShadow>
+                  <boxGeometry args={[0.24, 0.28, 1.72]} />
                 </mesh>
-                {/* Corpo motore ambra */}
-                <mesh material={assets.minerAccentMat} position={[0, 1.05, -0.1]} castShadow>
-                  <boxGeometry args={[1.25, 1.15, 1.25]} />
+                <mesh material={assets.steelDarkMat} position={[0.75, 0.14, 0]} castShadow receiveShadow>
+                  <boxGeometry args={[0.24, 0.28, 1.72]} />
                 </mesh>
-                {/* Punta trivella rotante */}
-                <mesh
+                <mesh material={assets.steelDarkMat} position={[0, 0.14, -0.75]} castShadow receiveShadow>
+                  <boxGeometry args={[1.65, 0.28, 0.24]} />
+                </mesh>
+                {/* 4 Montanti traliccio giallo-industriale */}
+                {[
+                  [-0.68, -0.68],
+                  [0.68, -0.68],
+                  [-0.68, 0.68],
+                  [0.68, 0.68],
+                ].map(([px, pz], idx) => (
+                  <mesh key={idx} material={assets.minerAccentMat} position={[px, 1.05, pz]} castShadow>
+                    <boxGeometry args={[0.14, 1.85, 0.14]} />
+                  </mesh>
+                ))}
+                {/* Ponte superiore con spia di stato */}
+                <mesh material={assets.minerAccentMat} position={[0, 1.95, 0]} castShadow>
+                  <boxGeometry args={[1.56, 0.22, 1.56]} />
+                </mesh>
+                <mesh material={assets.steelDarkMat} position={[0, 1.65, 0]} castShadow>
+                  <cylinderGeometry args={[0.38, 0.42, 0.45, 10]} />
+                </mesh>
+                <mesh material={assets.statusLedMat} position={[0.55, 2.12, 0.55]}>
+                  <sphereGeometry args={[0.1, 8, 8]} />
+                </mesh>
+                {/* Punta elicoidale/cono metallico rotante al centro */}
+                <group
                   ref={(el) => {
-                    if (el) drillBitRefs.current.set(b.id, el);
+                    if (el) drillBitRefs.current.set(b.id, el as unknown as THREE.Mesh);
                     else drillBitRefs.current.delete(b.id);
                   }}
-                  material={assets.steelLightMat}
                   position={[0, 0.42, 0]}
-                  rotation={[Math.PI, 0, 0]}
-                  castShadow
                 >
-                  <coneGeometry args={[0.45, 0.95, 6]} />
+                  <mesh material={assets.steelLightMat} position={[0, 0.45, 0]} rotation={[Math.PI, 0, 0]} castShadow>
+                    <coneGeometry args={[0.42, 1.25, 8]} />
+                  </mesh>
+                  <mesh material={assets.steelDarkMat} position={[0, 0.65, 0]} rotation={[0.22, 0, 0]}>
+                    <torusGeometry args={[0.34, 0.055, 6, 12]} />
+                  </mesh>
+                  <mesh material={assets.steelDarkMat} position={[0, 0.35, 0]} rotation={[0.22, 1.1, 0]}>
+                    <torusGeometry args={[0.24, 0.05, 6, 12]} />
+                  </mesh>
+                </group>
+                {/* Motore laterale */}
+                <mesh material={assets.steelDarkMat} position={[-0.78, 0.92, -0.1]} castShadow>
+                  <boxGeometry args={[0.42, 0.56, 0.72]} />
                 </mesh>
-                {/* Bocchetta di scarico (+Z) */}
-                <mesh material={assets.steelDarkMat} position={[0, 0.52, 0.88]} castShadow>
-                  <boxGeometry args={[0.72, 0.44, 0.36]} />
+                {/* Tubo / scivolo di scarico sul lato di uscita (+Z) */}
+                <mesh material={assets.steelLightMat} position={[0, 0.58, 0.76]} rotation={[0.24, 0, 0]} castShadow>
+                  <boxGeometry args={[0.64, 0.34, 0.56]} />
                 </mesh>
               </group>
             )}
 
+            {/* SEGHERIA: banco di taglio aperto + lama circolare ben visibile + catasta tronchi + tettoia parziale */}
             {b.type === 'sawmill' && (
               <group>
-                <mesh material={assets.timberMat} position={[0, 0.22, 0]} castShadow receiveShadow>
-                  <boxGeometry args={[1.78, 0.44, 1.78]} />
+                {/* Banco di taglio in acciaio e legno */}
+                <mesh material={assets.steelDarkMat} position={[0, 0.34, 0]} castShadow receiveShadow>
+                  <boxGeometry args={[1.72, 0.68, 1.56]} />
                 </mesh>
-                <mesh material={assets.sawmillAccentMat} position={[0, 1.22, 0]} castShadow>
-                  <boxGeometry args={[1.55, 0.24, 1.55]} />
+                <mesh material={assets.timberMat} position={[0, 0.71, 0]} receiveShadow>
+                  <boxGeometry args={[1.66, 0.08, 1.48]} />
                 </mesh>
-                {/* Pilastri */}
-                <mesh material={assets.steelDarkMat} position={[-0.65, 0.78, -0.65]} castShadow>
-                  <boxGeometry args={[0.16, 0.9, 0.16]} />
-                </mesh>
-                <mesh material={assets.steelDarkMat} position={[0.65, 0.78, -0.65]} castShadow>
-                  <boxGeometry args={[0.16, 0.9, 0.16]} />
-                </mesh>
-                <mesh material={assets.steelDarkMat} position={[-0.65, 0.78, 0.65]} castShadow>
-                  <boxGeometry args={[0.16, 0.9, 0.16]} />
-                </mesh>
-                <mesh material={assets.steelDarkMat} position={[0.65, 0.78, 0.65]} castShadow>
-                  <boxGeometry args={[0.16, 0.9, 0.16]} />
-                </mesh>
-                {/* Lama circolare */}
+                {/* Lama circolare metallica dentata ben visibile */}
                 <mesh
                   ref={(el) => {
                     if (el) sawBladeRefs.current.set(b.id, el);
                     else sawBladeRefs.current.delete(b.id);
                   }}
                   material={assets.steelLightMat}
-                  position={[0, 0.68, 0]}
+                  position={[0, 0.92, 0.12]}
                   rotation={[0, 0, Math.PI / 2]}
                   castShadow
                 >
-                  <cylinderGeometry args={[0.42, 0.42, 0.06, 12]} />
+                  <cylinderGeometry args={[0.46, 0.46, 0.05, 16]} />
+                </mesh>
+                {/* Catasta di tronchi in ingresso (-Z) */}
+                {[-0.36, 0, 0.36].map((lx, idx) => (
+                  <mesh
+                    key={idx}
+                    material={assets.timberMat}
+                    position={[lx, 0.88, -0.58]}
+                    rotation={[Math.PI / 2, 0, 0]}
+                    castShadow
+                  >
+                    <cylinderGeometry args={[0.13, 0.13, 0.68, 8]} />
+                  </mesh>
+                ))}
+                {/* 2 Pilastri e tettoia inclinata parziale (lascia la lama in vista) */}
+                <mesh material={assets.steelDarkMat} position={[-0.72, 1.18, -0.64]} castShadow>
+                  <boxGeometry args={[0.12, 1.15, 0.12]} />
+                </mesh>
+                <mesh material={assets.steelDarkMat} position={[0.72, 1.18, -0.64]} castShadow>
+                  <boxGeometry args={[0.12, 1.15, 0.12]} />
+                </mesh>
+                <mesh
+                  material={assets.sawmillAccentMat}
+                  position={[0, 1.72, -0.45]}
+                  rotation={[0.24, 0, 0]}
+                  castShadow
+                >
+                  <boxGeometry args={[1.76, 0.12, 0.95]} />
                 </mesh>
               </group>
             )}
 
+            {/* FORNACE: base in mattoni/acciaio + grata frontale incandescente + tubature + tramoggia + camino */}
             {b.type === 'furnace' && (
               <group>
-                <mesh material={assets.furnaceBodyMat} position={[0, 0.75, 0]} castShadow receiveShadow>
-                  <boxGeometry args={[1.72, 1.5, 1.72]} />
+                {/* Basamento e camera di combustione */}
+                <mesh material={assets.steelDarkMat} position={[0, 0.16, 0]} castShadow receiveShadow>
+                  <boxGeometry args={[1.82, 0.32, 1.82]} />
                 </mesh>
-                {/* Camino */}
-                <mesh material={assets.steelDarkMat} position={[0, 2.05, -0.15]} castShadow>
-                  <cylinderGeometry args={[0.32, 0.44, 1.35, 8]} />
+                <mesh material={assets.furnaceBodyMat} position={[0, 0.95, -0.05]} castShadow receiveShadow>
+                  <boxGeometry args={[1.56, 1.32, 1.52]} />
+                </mesh>
+                {/* Tramoggia superiore */}
+                <mesh material={assets.steelDarkMat} position={[0, 1.82, -0.05]} castShadow>
+                  <cylinderGeometry args={[0.64, 0.42, 0.42, 4]} />
+                </mesh>
+                {/* Camino metallico */}
+                <mesh material={assets.steelDarkMat} position={[-0.38, 2.25, -0.35]} castShadow>
+                  <cylinderGeometry args={[0.24, 0.32, 1.55, 10]} />
+                </mesh>
+                {/* Tubature laterali */}
+                <mesh material={assets.steelLightMat} position={[0.84, 0.95, 0]} castShadow>
+                  <cylinderGeometry args={[0.12, 0.12, 1.15, 8]} />
                 </mesh>
                 {/* Bocca incandescente (attiva Bloom quando la fornace fonde) */}
                 <mesh
@@ -654,11 +732,17 @@ export function FactoryRenderer() {
                     else furnaceGlowRefs.current.delete(b.id);
                   }}
                   material={assets.furnaceGlowMat}
-                  position={[0, 0.56, 0.87]}
+                  position={[0, 0.64, 0.72]}
                   visible={b.active}
                 >
-                  <boxGeometry args={[0.78, 0.48, 0.06]} />
+                  <boxGeometry args={[0.84, 0.56, 0.06]} />
                 </mesh>
+                {/* Grata metallica frontale davanti al fuoco */}
+                {[-0.26, 0, 0.26].map((gx, idx) => (
+                  <mesh key={idx} material={assets.steelDarkMat} position={[gx, 0.64, 0.76]}>
+                    <boxGeometry args={[0.06, 0.6, 0.05]} />
+                  </mesh>
+                ))}
               </group>
             )}
 

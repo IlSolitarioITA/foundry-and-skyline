@@ -9,7 +9,9 @@ export type ProceduralMaterialKind =
   | 'foliage'
   | 'corrugated_metal'
   | 'brushed_steel'
-  | 'concrete';
+  | 'concrete'
+  | 'solar_pv'
+  | 'roof_tiles';
 
 export interface PBRTextureSet {
   map: THREE.CanvasTexture;
@@ -270,18 +272,68 @@ function generatePBRMaterial(kind: ProceduralMaterialKind): PBRTextureSet {
         rough = 0.86 + grain * 0.1;
         normalStrength = 1.4;
       } else if (kind === 'asphalt') {
-        const wear = periodicFbm(u, v, 6, 4, 409);
+        const wear = periodicFbm(u, v, 6, 3, 409);
         const aggregate = periodicNoise(u, v, 128, 439);
         const fine = periodicNoise(u, v, 256, 463);
 
-        const tone = 46 + wear * 16 + (aggregate - 0.5) * 18 + (fine - 0.5) * 10;
+        const tone = 50 + wear * 12 + (aggregate - 0.5) * 12 + (fine - 0.5) * 7;
         r = tone;
         g = tone * 1.01;
-        b = tone * 1.04;
+        b = tone * 1.03;
 
-        h = wear * 0.22 + aggregate * 0.5 + fine * 0.28;
-        rough = 0.74 + (1 - wear) * 0.16 + aggregate * 0.06;
-        normalStrength = 1.6;
+        h = wear * 0.2 + aggregate * 0.45 + fine * 0.35;
+        rough = 0.86 + (1 - wear) * 0.08;
+        normalStrength = 0.9;
+      } else if (kind === 'solar_pv') {
+        // Celle fotovoltaiche blu scuro/nero lucido con griglia argento-bianca netta
+        const cellsX = 6;
+        const cellsY = 6;
+        const fx = (u * cellsX) % 1;
+        const fy = (v * cellsY) % 1;
+        const borderX = Math.min(fx, 1 - fx);
+        const borderY = Math.min(fy, 1 - fy);
+        const isGridLine = borderX < 0.032 || borderY < 0.032;
+        const isSubFinger = Math.min((fx * 4) % 1, 1 - ((fx * 4) % 1)) < 0.02;
+
+        if (isGridLine) {
+          r = 218;
+          g = 228;
+          b = 240;
+          h = 0.65;
+          rough = 0.25;
+        } else if (isSubFinger) {
+          r = 48;
+          g = 86;
+          b = 142;
+          h = 0.52;
+          rough = 0.16;
+        } else {
+          const cellShade = periodicNoise(Math.floor(u * cellsX) / cellsX, Math.floor(v * cellsY) / cellsY, 8, 901);
+          r = 12 + cellShade * 10;
+          g = 32 + cellShade * 18;
+          b = 72 + cellShade * 28;
+          h = 0.48;
+          rough = 0.14;
+        }
+        normalStrength = 0.35;
+      } else if (kind === 'roof_tiles') {
+        // Tegole in terracotta con filari orizzontali e ondulazioni curve
+        const cols = 10;
+        const rows = 8;
+        const rowIdx = Math.floor(v * rows);
+        const uOff = (u * cols + (rowIdx % 2) * 0.5) % 1;
+        const vOff = (v * rows) % 1;
+        const arch = Math.sin(uOff * Math.PI);
+        const tileVar = periodicNoise(Math.floor(u * cols) / cols, rowIdx / rows, 16, 947);
+        const shadowLip = vOff < 0.14 ? 0.72 : 1.0;
+
+        r = (158 + tileVar * 28 + arch * 16) * shadowLip;
+        g = (72 + tileVar * 16 + arch * 10) * shadowLip;
+        b = (50 + tileVar * 12 + arch * 6) * shadowLip;
+
+        h = arch * 0.65 + (1 - vOff) * 0.35;
+        rough = 0.82 + (1 - arch) * 0.1;
+        normalStrength = 2.2;
       } else if (kind === 'corrugated_metal') {
         // Lamiera grecata industriale pulita per container
         const rib = Math.sin(u * 22 * Math.PI * 2) * 0.5 + 0.5;

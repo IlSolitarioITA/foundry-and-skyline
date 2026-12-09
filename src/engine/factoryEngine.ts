@@ -25,7 +25,7 @@ export interface PlacedBuilding {
   type: BuildingType;
   gx: number;
   gz: number;
-  footprint: 1 | 2;
+  footprint: 1 | 2 | 3 | 4;
   x: number;
   y: number;
   z: number;
@@ -88,18 +88,15 @@ export function cellKey(gx: number, gz: number): string {
   return `${gx},${gz}`;
 }
 
-/** Calcola il centro mondo (x, z) di un edificio con footprint 1x1 o 2x2 ancorato a (gx, gz). */
+/** Calcola il centro mondo (x, z) di un edificio con footprint 1x1..4x4 ancorato a (gx, gz). */
 export function getBuildingWorldCenter(
   gx: number,
   gz: number,
-  footprint: 1 | 2
+  footprint: 1 | 2 | 3 | 4
 ): { x: number; z: number } {
   const base = gridToWorld(gx, gz);
-  if (footprint === 2) {
-    const halfCell = GAME_CONFIG.world.cellSize * 0.5;
-    return { x: base.x + halfCell, z: base.z + halfCell };
-  }
-  return base;
+  const offset = (footprint - 1) * GAME_CONFIG.world.cellSize * 0.5;
+  return { x: base.x + offset, z: base.z + offset };
 }
 
 /** Area occupata dal Deposito Base centrale (x=0, z=0). */
@@ -245,6 +242,7 @@ export function tickFactory(
   const hasFastLog = unlockedTechs.includes('fast_logistics');
   const hasCleanEnergy = unlockedTechs.includes('clean_energy');
   const hasValleyExp = unlockedTechs.includes('valley_expansion');
+  const hasEffMetropolis = unlockedTechs.includes('efficient_metropolis');
 
   // 1. Calcolo rete elettrica (Domanda vs Offerta su edifici univoci)
   let demandKw = 0;
@@ -253,7 +251,11 @@ export function tickFactory(
   for (let i = 0; i < sim.uniqueBuildings.length; i++) {
     const b = sim.uniqueBuildings[i];
     const def = BUILDING_DEFS[b.type];
-    demandKw += def.powerDrawKw;
+    const draw =
+      hasEffMetropolis && def.category === 'city'
+        ? Math.round(def.powerDrawKw * 0.8)
+        : def.powerDrawKw;
+    demandKw += draw;
 
     if (b.type === 'solar_panel') {
       b.active = true;

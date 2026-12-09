@@ -8,17 +8,18 @@ import { factorySim, useBuildStore } from '../store/useBuildStore';
 
 const MAX_ROADS = 900;
 const MAX_CURBS = 2400;
-const MAX_MARKINGS = 1800;
+const MAX_MARKINGS = 1200;
 const MAX_LAMPS = 450;
 
 const dummy = new THREE.Object3D();
 
 /**
  * Strade Modulari Auto-Tiling PBR al 100% in InstancedMesh (Regole 2 & 3):
- * - Asfalto PBR con normal/roughness
- * - Marciapiedi rialzati automatici sui lati non connessi (rettilinei, curve, T, incroci, vicoli ciechi)
- * - Strisce di mezzeria e strisce pedonali bianche agli incroci
- * - Lampioni stradali PBR con lampada calda emissiva (Bloom)
+ * - Asfalto grigio-scuro opaco pulito (roughness 0.88)
+ * - Marciapiedi ben definiti solo sui lati liberi
+ * - Singola linea tratteggiata centrale solo sui rettilinei (e celle singole orientate con R);
+ *   incroci e piazzali restano puliti senza scacchiere di strisce sovrapposte
+ * - Lampioni PBR con accensione notturna automatica
  */
 export function RoadRenderer() {
   const buildingsVersion = useBuildStore((s) => s.buildingsVersion);
@@ -31,58 +32,64 @@ export function RoadRenderer() {
 
   const assets = useMemo(() => {
     const asphalt = getProceduralPBR('asphalt');
-    const rock = getProceduralPBR('rock');
+    const concrete = getProceduralPBR('concrete');
+    const steel = getProceduralPBR('brushed_steel');
 
     const deckGeo = new THREE.BoxGeometry(2.02, 0.1, 2.02);
     deckGeo.translate(0, 0.05, 0);
 
-    const curbGeo = new THREE.BoxGeometry(2.02, 0.18, 0.24);
-    curbGeo.translate(0, 0.1, 0);
+    const curbGeo = new THREE.BoxGeometry(2.02, 0.17, 0.24);
+    curbGeo.translate(0, 0.095, 0);
 
-    const markingGeo = new THREE.BoxGeometry(0.11, 0.015, 0.62);
-    markingGeo.translate(0, 0.11, 0);
+    const markingGeo = new THREE.BoxGeometry(0.1, 0.012, 0.88);
+    markingGeo.translate(0, 0.108, 0);
 
-    const poleGeo = new THREE.CylinderGeometry(0.04, 0.055, 2.15, 6);
-    poleGeo.translate(0, 1.1, 0);
+    const poleGeo = new THREE.CylinderGeometry(0.04, 0.055, 2.25, 6);
+    poleGeo.translate(0, 1.15, 0);
 
     const bulbGeo = new THREE.SphereGeometry(0.13, 8, 8);
-    bulbGeo.translate(0, 2.22, 0);
+    bulbGeo.translate(0, 2.32, 0);
 
     const asphaltMat = new THREE.MeshStandardMaterial({
-      color: '#2d333b',
+      color: '#343a42',
       map: asphalt.map,
       normalMap: asphalt.normalMap,
+      normalScale: new THREE.Vector2(0.22, 0.22),
       roughnessMap: asphalt.roughnessMap,
-      roughness: 0.84,
-      metalness: 0.04,
+      roughness: 0.88,
+      metalness: 0.02,
+      envMapIntensity: 0.3,
     });
 
     const curbMat = new THREE.MeshStandardMaterial({
-      color: '#9aa4b0',
-      map: rock.map,
-      normalMap: rock.normalMap,
-      roughnessMap: rock.roughnessMap,
+      color: '#b0b8c2',
+      map: concrete.map,
+      normalMap: concrete.normalMap,
+      normalScale: new THREE.Vector2(0.2, 0.2),
+      roughnessMap: concrete.roughnessMap,
       roughness: 0.9,
       metalness: 0.02,
     });
 
     const markingMat = new THREE.MeshStandardMaterial({
       color: '#e5edf5',
-      roughness: 0.72,
-      metalness: 0.02,
+      roughness: 0.8,
+      metalness: 0.0,
     });
 
     const poleMat = new THREE.MeshStandardMaterial({
       color: '#334155',
-      normalMap: rock.normalMap,
-      roughness: 0.45,
-      metalness: 0.8,
+      map: steel.map,
+      normalMap: steel.normalMap,
+      normalScale: new THREE.Vector2(0.16, 0.16),
+      roughness: 0.48,
+      metalness: 0.72,
     });
 
     const bulbMat = new THREE.MeshStandardMaterial({
       color: '#fef08a',
       emissive: new THREE.Color('#fbbf24'),
-      emissiveIntensity: 1.75,
+      emissiveIntensity: 0.2,
       roughness: 0.2,
       toneMapped: false,
     });
@@ -138,18 +145,11 @@ export function RoadRenderer() {
       curbMesh.setMatrixAt(curbCount++, dummy.matrix);
     };
 
-    const pushMarking = (
-      x: number,
-      y: number,
-      z: number,
-      rotY: number,
-      sx = 1,
-      sz = 1
-    ) => {
+    const pushMarking = (x: number, y: number, z: number, rotY: number) => {
       if (markCount >= MAX_MARKINGS) return;
       dummy.position.set(x, y, z);
       dummy.rotation.set(0, rotY, 0);
-      dummy.scale.set(sx, 1, sz);
+      dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       markMesh.setMatrixAt(markCount++, dummy.matrix);
     };
@@ -173,14 +173,18 @@ export function RoadRenderer() {
       const info = getRoadTileInfo(b.gx, b.gz, factorySim.buildings);
       const { x, y, z } = b;
 
-      // 1. Manto asfaltato
+      // Orientamento esplicito del giocatore (usato per celle isolate/rettilinee)
+      const explicitRotY = b.rotation === 90 || b.rotation === 270 ? Math.PI / 2 : 0;
+      const tileRotY = info.shape === 'isolated' ? explicitRotY : info.rotY;
+
+      // 1. Manto asfaltato pulito
       dummy.position.set(x, y, z);
-      dummy.rotation.set(0, info.rotY, 0);
+      dummy.rotation.set(0, tileRotY, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       deckMesh.setMatrixAt(deckCount++, dummy.matrix);
 
-      // 2. Marciapiedi rialzati sui lati privi di connessione (N=1, E=2, S=4, W=8)
+      // 2. Marciapiedi rialzati solo sui lati liberi (N=1, E=2, S=4, W=8)
       const hasN = (info.mask & 1) !== 0;
       const hasE = (info.mask & 2) !== 0;
       const hasS = (info.mask & 4) !== 0;
@@ -191,19 +195,11 @@ export function RoadRenderer() {
       if (!hasE) pushCurb(x + 0.88, y, z, Math.PI / 2);
       if (!hasW) pushCurb(x - 0.88, y, z, Math.PI / 2);
 
-      // 3. Segnaletica orizzontale bianca
+      // 3. Singola striscia tratteggiata centrale SOLO sui rettilinei o celle singole (mai sugli incroci/piazzali)
       if (info.shape === 'straight') {
-        pushMarking(x, y, z, info.rotY, 1, 1.4);
-      } else if (info.shape === 'deadend') {
-        pushMarking(x, y, z, info.rotY, 1, 0.8);
-      } else if (info.shape === 't_junction' || info.shape === 'cross') {
-        // Strisce pedonali / stop ai margini degli ingressi connessi
-        if (hasN) pushMarking(x, y, z - 0.72, Math.PI / 2, 1.3, 1.5);
-        if (hasS) pushMarking(x, y, z + 0.72, Math.PI / 2, 1.3, 1.5);
-        if (hasE) pushMarking(x + 0.72, y, z, 0, 1.3, 1.5);
-        if (hasW) pushMarking(x - 0.72, y, z, 0, 1.3, 1.5);
-      } else if (info.shape === 'corner') {
-        pushMarking(x, y, z, info.rotY + Math.PI / 4, 1, 0.75);
+        pushMarking(x, y, z, info.rotY);
+      } else if (info.shape === 'isolated' || info.shape === 'deadend') {
+        pushMarking(x, y, z, tileRotY);
       }
 
       // 4. Lampioni stradali su 1 cella ogni 2 lungo un marciapiede libero
@@ -228,7 +224,6 @@ export function RoadRenderer() {
     bulbMesh.instanceMatrix.needsUpdate = true;
   }, [buildingsVersion]);
 
-  // Accensione automatica lampioni al calare della sera (zero PointLight extra, Bloom calibrato)
   useFrame(() => {
     assets.bulbMat.emissiveIntensity = THREE.MathUtils.lerp(0.18, 2.65, timeSyncState.nightFactor);
   });

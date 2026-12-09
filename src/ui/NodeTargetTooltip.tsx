@@ -4,6 +4,7 @@ import { getToolConfig } from '../config/resources';
 import { RESOURCE_NODE_META, type WorldNode } from '../engine/worldNodes';
 import { subscribeHoveredNode } from '../store/targetingState';
 import { useGameStore } from '../store/useGameStore';
+import { ResourceIcon } from './ResourceIcon';
 
 /**
  * Tooltip discreto HUD per il nodo risorsa mirato (in 1ª persona entro raggio o hover in Strategica).
@@ -35,10 +36,7 @@ export function NodeTargetTooltip() {
     >
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <span
-            className="h-2.5 w-2.5 shrink-0 rounded-full shadow-sm"
-            style={{ backgroundColor: meta.badgeColor }}
-          />
+          <ResourceIcon type={node.type} size={16} />
           <span className="font-semibold tracking-wide text-slate-100">{meta.label}</span>
         </div>
         <span className="flex items-center gap-1 font-mono text-[11px] text-slate-300">

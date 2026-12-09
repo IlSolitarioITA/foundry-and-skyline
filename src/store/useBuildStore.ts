@@ -42,6 +42,7 @@ interface BuildState {
   activeCategory: BuildingCategory;
   selectedBuilding: BuildingType | null;
   demolishMode: boolean;
+  demolishSelectionCount: number;
   rotation: GridRotation;
   buildingsVersion: number;
 
@@ -66,6 +67,8 @@ interface BuildState {
     silentError?: boolean
   ) => boolean;
   demolishAt: (gx: number, gz: number) => boolean;
+  demolishArea: (gx1: number, gz1: number, gx2: number, gz2: number) => number;
+  setDemolishSelectionCount: (count: number) => void;
   syncSimulationStats: () => void;
   resetAndHydrateFactory: (buildings: PlacedBuilding[], beltItems: BeltItem[]) => void;
 }
@@ -75,6 +78,7 @@ export const useBuildStore = create<BuildState>((set, get) => ({
   activeCategory: 'industry',
   selectedBuilding: null,
   demolishMode: false,
+  demolishSelectionCount: 0,
   rotation: 0,
   buildingsVersion: 0,
 
@@ -122,6 +126,7 @@ export const useBuildStore = create<BuildState>((set, get) => ({
     set({
       selectedBuilding: null,
       demolishMode: false,
+      demolishSelectionCount: 0,
     }),
 
   rotateClockwise: () =>
@@ -256,6 +261,80 @@ export const useBuildStore = create<BuildState>((set, get) => ({
     emitFloatingPopup(`Demolito ${def.shortName} (100% rimborsato)`, '#38bdf8');
     return true;
   },
+
+  demolishArea: (gx1, gz1, gx2, gz2) => {
+    const minGx = Math.min(gx1, gx2);
+    const maxGx = Math.max(gx1, gx2);
+    const minGz = Math.min(gz1, gz2);
+    const maxGz = Math.max(gz1, gz2);
+
+    const uniqueTargets = new Set<PlacedBuilding>();
+    for (let gx = minGx; gx <= maxGx; gx++) {
+      for (let gz = minGz; gz <= maxGz; gz++) {
+        const b = factorySim.buildings.get(cellKey(gx, gz));
+        if (b) uniqueTargets.add(b);
+      }
+    }
+
+    if (uniqueTargets.size === 0) return 0;
+
+    const game = useGameStore.getState();
+    let fxCount = 0;
+
+    uniqueTargets.forEach((existing) => {
+      const def = BUILDING_DEFS[existing.type];
+      for (let dx = 0; dx < existing.footprint; dx++) {
+        for (let dz = 0; dz < existing.footprint; dz++) {
+          factorySim.buildings.delete(cellKey(existing.gx + dx, existing.gz + dz));
+        }
+      }
+      const uIdx = factorySim.uniqueBuildings.findIndex((b) => b.id === existing.id);
+      if (uIdx !== -1) factorySim.uniqueBuildings.splice(uIdx, 1);
+
+      game.refundCost(def.cost);
+
+      if (fxCount < 6) {
+        fxCount++;
+        emitFractureBurst({
+          x: existing.x,
+          y: existing.y + 0.6,
+          z: existing.z,
+          color: '#7f8a98',
+          count: 5,
+          spread: 1.0,
+        });
+      }
+    });
+
+    audioEngine.playDemolish();
+    factorySim.city = computeCityStats(
+      factorySim.uniqueBuildings,
+      factorySim.buildings,
+      factorySim.power.efficiency,
+      game.gameMode,
+      game.unlockedTechs
+    );
+
+    set((state) => ({
+      buildingsVersion: state.buildingsVersion + 1,
+      cityStats: { ...factorySim.city },
+      demolishSelectionCount: 0,
+    }));
+
+    const count = uniqueTargets.size;
+    emitFloatingPopup(
+      count === 1
+        ? `Demolito 1 edificio (100% rimborsato)`
+        : `Demoliti ${count} edifici (100% rimborsati)`,
+      '#38bdf8'
+    );
+    return count;
+  },
+
+  setDemolishSelectionCount: (count) =>
+    set((state) =>
+      state.demolishSelectionCount === count ? state : { demolishSelectionCount: count }
+    ),
 
   syncSimulationStats: () => {
     const { demandKw, supplyKw, efficiency } = factorySim.power;

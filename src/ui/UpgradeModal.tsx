@@ -25,6 +25,7 @@ import {
 import { scaleCostForMode } from '../config/techTree';
 import { useBuildStore } from '../store/useBuildStore';
 import { useGameStore } from '../store/useGameStore';
+import { ResourceIcon } from './ResourceIcon';
 
 export function UpgradeModal() {
   const open = useGameStore((s) => s.upgradeModalOpen);
@@ -232,10 +233,7 @@ export function UpgradeModal() {
                 >
                   <div className="flex items-center justify-between">
                     <span className="flex items-center gap-1.5 font-medium text-slate-200">
-                      <span
-                        className="h-2 w-2 rounded-full"
-                        style={{ backgroundColor: def.uiColor }}
-                      />
+                      <ResourceIcon type={res} size={15} />
                       {def.name}
                     </span>
                     <span className="font-mono text-[10px] text-emerald-400">${def.sellValue}</span>
@@ -314,13 +312,13 @@ function UpgradeCard({
 
             <div className="mt-2.5 flex flex-wrap gap-1.5 font-mono text-[11px]">
               <span
-                className={`rounded px-1.5 py-0.5 ${
+                className={`flex items-center gap-1 rounded px-1.5 py-0.5 ${
                   money >= cost.money
                     ? 'bg-emerald-500/15 text-emerald-300'
                     : 'bg-rose-500/15 text-rose-300'
                 }`}
               >
-                ${cost.money}
+                <ResourceIcon type="money" size={13} />${cost.money}
               </span>
               {RESOURCE_ORDER.map((res) => {
                 const req = cost.resources[res] ?? 0;
@@ -329,11 +327,13 @@ function UpgradeCard({
                 return (
                   <span
                     key={res}
-                    className={`rounded px-1.5 py-0.5 ${
+                    title={RESOURCE_DEFS[res].name}
+                    className={`flex items-center gap-1 rounded px-1.5 py-0.5 ${
                       ok ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/15 text-rose-300'
                     }`}
                   >
-                    {req} {RESOURCE_DEFS[res].name}
+                    <ResourceIcon type={res} size={13} />
+                    {req}
                   </span>
                 );
               })}

@@ -26,6 +26,7 @@ import { scaleCostForMode } from '../config/techTree';
 import { useBuildStore } from '../store/useBuildStore';
 import { useGameStore } from '../store/useGameStore';
 import { formatKeyCode, useSettingsStore } from '../store/useSettingsStore';
+import { ResourceIcon } from './ResourceIcon';
 
 function BuildingIcon({ type }: { type: BuildingType }) {
   switch (type) {
@@ -63,6 +64,7 @@ export function BuildBar() {
   const activeCategory = useBuildStore((s) => s.activeCategory);
   const selectedBuilding = useBuildStore((s) => s.selectedBuilding);
   const demolishMode = useBuildStore((s) => s.demolishMode);
+  const demolishSelectionCount = useBuildStore((s) => s.demolishSelectionCount);
   const rotation = useBuildStore((s) => s.rotation);
 
   const toggleBuildBar = useBuildStore((s) => s.toggleBuildBar);
@@ -113,27 +115,47 @@ export function BuildBar() {
             <>
               <Trash2 className="h-3.5 w-3.5 text-rose-400" />
               <span className="font-semibold text-rose-300">Modalità Demolisci</span>
-              <span className="text-slate-400">· Click su qualsiasi edificio/strada per rimborso 100%</span>
+              {demolishSelectionCount > 0 ? (
+                <span className="rounded bg-rose-500/25 px-2 py-0.5 font-mono text-[11px] font-bold text-rose-200">
+                  Area selezionata: {demolishSelectionCount}{' '}
+                  {demolishSelectionCount === 1 ? 'edificio' : 'edifici'} (rilascia per demolire)
+                </span>
+              ) : (
+                <span className="text-slate-400">
+                  · Click singolo o Trascina ad area per demolire con rimborso 100%
+                </span>
+              )}
             </>
           ) : (
             activeDef && (
               <>
                 <span className="font-semibold text-sky-300">{activeDef.name}</span>
                 <span className="hidden text-slate-400 sm:inline">· {activeDef.description}</span>
-                <span className="font-mono text-[11px] text-slate-300">
+                <div className="flex items-center gap-2 font-mono text-[11px] text-slate-300">
                   {gameMode === 'creative' ? (
-                    '(Gratis · Creativa)'
+                    <span className="text-purple-300">Gratis · Creativa</span>
                   ) : (
                     <>
-                      (${scaleCostForMode(activeDef.cost, gameMode).money}
+                      <span className="flex items-center gap-1 text-emerald-300" title="Costo in denaro">
+                        <ResourceIcon type="money" size={14} />${scaleCostForMode(activeDef.cost, gameMode).money}
+                      </span>
                       {RESOURCE_ORDER.map((res) => {
                         const req = scaleCostForMode(activeDef.cost, gameMode).resources[res] ?? 0;
-                        return req > 0 ? `, ${req} ${RESOURCE_DEFS[res].name}` : '';
-                      }).join('')}
-                      )
+                        if (req <= 0) return null;
+                        return (
+                          <span
+                            key={res}
+                            className="flex items-center gap-1 text-slate-200"
+                            title={RESOURCE_DEFS[res].name}
+                          >
+                            <ResourceIcon type={res} size={14} />
+                            {req}
+                          </span>
+                        );
+                      })}
                     </>
                   )}
-                </span>
+                </div>
               </>
             )
           )}

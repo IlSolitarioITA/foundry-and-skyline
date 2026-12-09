@@ -40,6 +40,7 @@ import { GraphicsSettingsModal } from './GraphicsSettingsModal';
 import { HarvestFeedbackOverlay } from './HarvestFeedbackOverlay';
 import { NodeTargetTooltip } from './NodeTargetTooltip';
 import { PauseMenu } from './PauseMenu';
+import { ResourceIcon } from './ResourceIcon';
 import { StatsOverlay } from './StatsOverlay';
 import { TechModal } from './TechModal';
 import { UpgradeModal } from './UpgradeModal';
@@ -170,8 +171,8 @@ export function GameHUD() {
                   : 'Denaro disponibile'
             }
           >
-            <Coins className="h-3.5 w-3.5 text-emerald-400" />
-            <span>{isCreative ? '$∞' : `$${money}`}</span>
+            <ResourceIcon type="money" size={16} />
+            <span>{isCreative ? '∞' : `$${money}`}</span>
             {city.taxPer10s > 0 && !isCreative && (
               <span className="flex items-center gap-0.5 text-[10px] font-medium text-emerald-200/90">
                 <TrendingUp className="h-3 w-3" />+${city.taxPer10s}/10s
@@ -249,17 +250,18 @@ export function GameHUD() {
             </kbd>
           </button>
 
-          {/* Risorse compatte */}
-          <div className="hidden items-center gap-2 rounded-md border border-slate-800/90 bg-slate-900/65 px-2 py-1 font-mono text-[11px] 2xl:flex">
+          {/* Risorse compatte con icone SVG vere */}
+          <div className="hidden items-center gap-2 rounded-md border border-slate-800/90 bg-slate-900/65 px-2 py-1 font-mono text-[11px] xl:flex">
             {RESOURCE_ORDER.map((res) => {
               const def = RESOURCE_DEFS[res];
               const qty = inventory[res] + storage[res];
               return (
-                <div key={res} className="flex items-center gap-1" title={def.name}>
-                  <span
-                    className={`h-2 w-2 ${def.isRefined ? 'rotate-45 rounded-[2px]' : 'rounded-full'}`}
-                    style={{ backgroundColor: def.uiColor }}
-                  />
+                <div
+                  key={res}
+                  className="flex items-center gap-1"
+                  title={`${def.name} · Zaino: ${inventory[res]} · Magazzino: ${storage[res]}`}
+                >
+                  <ResourceIcon type={res} size={15} />
                   <span className={qty > 0 ? 'font-semibold text-slate-100' : 'text-slate-500'}>
                     {isCreative ? '∞' : qty}
                   </span>

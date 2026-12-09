@@ -131,8 +131,10 @@ export function computeCityStats(
   const modeCfg = GAME_MODE_DEFS[gameMode];
   const hasCleanEnergy = unlockedTechs.includes('clean_energy');
   const hasModernUrbanism = unlockedTechs.includes('modern_urbanism');
+  const hasEfficientMetropolis = unlockedTechs.includes('efficient_metropolis');
   const popMult = hasModernUrbanism ? 1.25 : 1.0;
-  const taxTechMult = hasModernUrbanism ? 1.2 : 1.0;
+  const taxTechMult = (hasModernUrbanism ? 1.2 : 1.0) * (hasEfficientMetropolis ? 1.25 : 1.0);
+  const metropolisHapBonus = hasEfficientMetropolis ? 10 : 0;
 
   let population = 0;
   let workersRequired = 0;
@@ -222,7 +224,16 @@ export function computeCityStats(
 
     const houseHappiness = Math.max(
       15,
-      Math.min(100, 74 + localParkBonus + marketHapBonus - localPollution - roadPenalty - powerPenalty)
+      Math.min(
+        100,
+        74 +
+          localParkBonus +
+          marketHapBonus +
+          metropolisHapBonus -
+          localPollution -
+          roadPenalty -
+          powerPenalty
+      )
     );
 
     totalHappiness += houseHappiness;

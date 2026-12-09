@@ -16,6 +16,7 @@ import {
   ALL_TECH_IDS,
   GAME_MODE_DEFS,
   TECH_DEFS,
+  isTechPrerequisiteMet,
   scaleCostForMode,
   type GameMode,
   type TechId,
@@ -859,6 +860,10 @@ export const useGameStore = create<GameState>((set, get) => ({
   unlockTech: (techId) => {
     const state = get();
     if (state.unlockedTechs.includes(techId)) return false;
+    if (state.gameMode !== 'creative' && !isTechPrerequisiteMet(techId, state.unlockedTechs)) {
+      emitAlertToast('Sblocca prima la tecnologia precedente nel ramo', 'warning');
+      return false;
+    }
     const def = TECH_DEFS[techId];
     if (!canPayUpgrade(state.money, state.inventory, state.storage, def.cost, state.gameMode)) {
       return false;

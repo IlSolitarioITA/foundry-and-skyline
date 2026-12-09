@@ -24,8 +24,8 @@ export interface BuildingDefinition {
   shortName: string;
   hotkey: string;
   description: string;
-  /** Dimensione in celle logiche 2x2m (1 = 1x1 cella / 2x2m, 2 = 2x2 celle / 4x4m). */
-  footprint: 1 | 2;
+  /** Dimensione in celle logiche 2x2m (1 = 2x2m, 2 = 4x4m, 3 = 6x6m, 4 = 8x8m). */
+  footprint: 1 | 2 | 3 | 4;
   powerDrawKw: number;
   powerGenKw: number;
   workersRequired: number;
@@ -204,7 +204,7 @@ export const BUILDING_DEFS: Record<BuildingType, BuildingDefinition> = {
     name: 'Strada Asfaltata',
     shortName: 'Strada',
     hotkey: '1',
-    description: 'Auto-tiling (rettilinei, curve, incroci, lampioni). Trascina per pose continue.',
+    description: 'Ruota con R o trascina per pose continue. Auto-connessione pulita con lampioni.',
     footprint: 1,
     powerDrawKw: 0,
     powerGenKw: 0,
@@ -213,7 +213,7 @@ export const BUILDING_DEFS: Record<BuildingType, BuildingDefinition> = {
     baseTaxPer10s: 0,
     pollutionAmount: 0,
     pollutionRadius: 0,
-    hasDirection: false,
+    hasDirection: true,
     accentColor: '#94a3b8',
     cost: {
       money: 5,
@@ -226,8 +226,8 @@ export const BUILDING_DEFS: Record<BuildingType, BuildingDefinition> = {
     name: 'Casa Residenziale',
     shortName: 'Casa',
     hotkey: '2',
-    description: '2×2 celle: +8 Abitanti, +$6/10s se collegata a una strada (-5 kW).',
-    footprint: 2,
+    description: '3×3 celle (6×6m): +8 Abitanti, +$6/10s se collegata a una strada (-5 kW).',
+    footprint: 3,
     powerDrawKw: 5,
     powerGenKw: 0,
     workersRequired: 0,
@@ -248,8 +248,8 @@ export const BUILDING_DEFS: Record<BuildingType, BuildingDefinition> = {
     name: 'Palazzo Residenziale',
     shortName: 'Palazzo',
     hotkey: '3',
-    description: '2×2 celle: +24 Abitanti, +$18/10s se collegato a una strada (-15 kW).',
-    footprint: 2,
+    description: '4×4 celle (8×8m, 5 piani): +24 Abitanti, +$18/10s se collegato a una strada (-15 kW).',
+    footprint: 4,
     powerDrawKw: 15,
     powerGenKw: 0,
     workersRequired: 0,
