@@ -215,7 +215,7 @@ export function UpgradeModal() {
             <Warehouse className="h-3.5 w-3.5 text-slate-400" />
             Risorse Disponibili (Zaino + Magazzino Base)
           </div>
-          <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+          <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
             {RESOURCE_ORDER.map((res) => {
               const def = RESOURCE_DEFS[res];
               const invCount = inventory[res];

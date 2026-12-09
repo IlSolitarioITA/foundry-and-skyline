@@ -1,8 +1,8 @@
 import { GAME_CONFIG } from '../config/gameConfig';
-import { RESOURCE_DEFS, type ResourceType } from '../config/resources';
+import { RESOURCE_DEFS, type RawResourceType } from '../config/resources';
 import { getDistanceToRiver, getTerrainHeight, getTerrainSlope } from './terrain';
 
-export type ResourceNodeType = ResourceType;
+export type ResourceNodeType = RawResourceType;
 
 export interface WorldNode {
   id: string;

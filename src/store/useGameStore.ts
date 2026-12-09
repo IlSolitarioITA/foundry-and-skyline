@@ -35,6 +35,7 @@ interface GameState {
   pointerLocked: boolean;
   nearBaseHub: boolean;
   upgradeModalOpen: boolean;
+  autoSellEnabled: boolean;
 
   worldNodes: WorldNode[];
   nodesVersion: number;
@@ -53,6 +54,7 @@ interface GameState {
   setNearBaseHub: (near: boolean) => void;
   setUpgradeModalOpen: (open: boolean) => void;
   toggleUpgradeModal: () => void;
+  toggleAutoSell: () => void;
 
   hitNode: (id: string) => HitNodeResult;
   respawnExpiredTrees: (nowMs: number) => void;
@@ -60,6 +62,12 @@ interface GameState {
   sellAllInventory: () => void;
   depositAllToStorage: () => void;
   sellAllResources: () => void;
+
+  deliverResourceToBase: (resource: ResourceType) => void;
+  consumeCoalFromGlobal: () => boolean;
+  canAffordCost: (cost: UpgradeCost) => boolean;
+  spendCost: (cost: UpgradeCost) => boolean;
+  refundCost: (cost: UpgradeCost) => void;
 
   buyToolUpgrade: () => boolean;
   buyBackpackUpgrade: () => boolean;
@@ -125,13 +133,14 @@ export const useGameStore = create<GameState>((set, get) => ({
   pointerLocked: false,
   nearBaseHub: false,
   upgradeModalOpen: false,
+  autoSellEnabled: false,
 
   worldNodes: initialNodes,
   nodesVersion: 0,
 
   inventory: createEmptyInventory(),
   storage: createEmptyInventory(),
-  money: 40,
+  money: 120,
 
   toolLevel: 1,
   backpackLevel: 1,
@@ -149,6 +158,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   setUpgradeModalOpen: (upgradeModalOpen) => set({ upgradeModalOpen }),
   toggleUpgradeModal: () => set((state) => ({ upgradeModalOpen: !state.upgradeModalOpen })),
+  toggleAutoSell: () => set((state) => ({ autoSellEnabled: !state.autoSellEnabled })),
 
   hitNode: (id) => {
     const state = get();
@@ -326,6 +336,66 @@ export const useGameStore = create<GameState>((set, get) => ({
       money: state.money + earned,
     });
     emitFloatingPopup(`+$${earned} (tutto venduto)`, '#34d399');
+  },
+
+  deliverResourceToBase: (resource) => {
+    const state = get();
+    if (state.autoSellEnabled) {
+      const value = RESOURCE_DEFS[resource].sellValue;
+      set({ money: state.money + value });
+    } else {
+      set({
+        storage: {
+          ...state.storage,
+          [resource]: state.storage[resource] + 1,
+        },
+      });
+    }
+  },
+
+  consumeCoalFromGlobal: () => {
+    const state = get();
+    if (state.storage.coal > 0) {
+      set({
+        storage: { ...state.storage, coal: state.storage.coal - 1 },
+      });
+      return true;
+    }
+    if (state.inventory.coal > 0) {
+      set({
+        inventory: { ...state.inventory, coal: state.inventory.coal - 1 },
+      });
+      return true;
+    }
+    return false;
+  },
+
+  canAffordCost: (cost) => {
+    const state = get();
+    return canPayUpgrade(state.money, state.inventory, state.storage, cost);
+  },
+
+  spendCost: (cost) => {
+    const state = get();
+    if (!canPayUpgrade(state.money, state.inventory, state.storage, cost)) return false;
+    const paid = deductUpgradeCost(state.money, state.inventory, state.storage, cost);
+    set(paid);
+    return true;
+  },
+
+  refundCost: (cost) => {
+    const state = get();
+    const nextStorage = { ...state.storage };
+    for (const res of RESOURCE_ORDER) {
+      const amount = cost.resources[res] ?? 0;
+      if (amount > 0) {
+        nextStorage[res] += amount;
+      }
+    }
+    set({
+      money: state.money + cost.money,
+      storage: nextStorage,
+    });
   },
 
   buyToolUpgrade: () => {

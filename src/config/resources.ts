@@ -1,6 +1,8 @@
-export type ResourceType = 'wood' | 'stone' | 'coal' | 'iron' | 'copper' | 'crystal';
+export type RawResourceType = 'wood' | 'stone' | 'coal' | 'iron' | 'copper' | 'crystal';
+export type RefinedResourceType = 'plank' | 'iron_ingot' | 'copper_ingot';
+export type ResourceType = RawResourceType | RefinedResourceType;
 
-export const RESOURCE_ORDER: ResourceType[] = [
+export const RAW_RESOURCE_ORDER: RawResourceType[] = [
   'wood',
   'stone',
   'coal',
@@ -9,10 +11,22 @@ export const RESOURCE_ORDER: ResourceType[] = [
   'crystal',
 ];
 
+export const REFINED_RESOURCE_ORDER: RefinedResourceType[] = [
+  'plank',
+  'iron_ingot',
+  'copper_ingot',
+];
+
+export const RESOURCE_ORDER: ResourceType[] = [
+  ...RAW_RESOURCE_ORDER,
+  ...REFINED_RESOURCE_ORDER,
+];
+
 export interface ResourceDefinition {
   id: ResourceType;
   name: string;
   nodeLabel: string;
+  isRefined: boolean;
   requiredTier: 1 | 2 | 3;
   sellValue: number;
   baseYield: number;
@@ -26,6 +40,7 @@ export const RESOURCE_DEFS: Record<ResourceType, ResourceDefinition> = {
     id: 'wood',
     name: 'Legno',
     nodeLabel: 'Albero di Conifera',
+    isRefined: false,
     requiredTier: 1,
     sellValue: 4,
     baseYield: 5,
@@ -37,6 +52,7 @@ export const RESOURCE_DEFS: Record<ResourceType, ResourceDefinition> = {
     id: 'stone',
     name: 'Pietra',
     nodeLabel: 'Masso di Pietra',
+    isRefined: false,
     requiredTier: 1,
     sellValue: 6,
     baseYield: 5,
@@ -48,6 +64,7 @@ export const RESOURCE_DEFS: Record<ResourceType, ResourceDefinition> = {
     id: 'coal',
     name: 'Carbone',
     nodeLabel: 'Giacimento di Carbone',
+    isRefined: false,
     requiredTier: 1,
     sellValue: 10,
     baseYield: 4,
@@ -59,6 +76,7 @@ export const RESOURCE_DEFS: Record<ResourceType, ResourceDefinition> = {
     id: 'iron',
     name: 'Ferro',
     nodeLabel: 'Giacimento di Ferro',
+    isRefined: false,
     requiredTier: 2,
     sellValue: 18,
     baseYield: 5,
@@ -70,6 +88,7 @@ export const RESOURCE_DEFS: Record<ResourceType, ResourceDefinition> = {
     id: 'copper',
     name: 'Rame',
     nodeLabel: 'Giacimento di Rame',
+    isRefined: false,
     requiredTier: 2,
     sellValue: 22,
     baseYield: 5,
@@ -81,12 +100,49 @@ export const RESOURCE_DEFS: Record<ResourceType, ResourceDefinition> = {
     id: 'crystal',
     name: 'Quarzo',
     nodeLabel: 'Cluster di Quarzo',
+    isRefined: false,
     requiredTier: 3,
     sellValue: 60,
     baseYield: 3,
     maxHp: 150,
     uiColor: '#38bdf8',
     particleColor: '#43d2ff',
+  },
+  plank: {
+    id: 'plank',
+    name: 'Assi di Legno',
+    nodeLabel: 'Assi di Legno',
+    isRefined: true,
+    requiredTier: 1,
+    sellValue: 10,
+    baseYield: 1,
+    maxHp: 1,
+    uiColor: '#eab308',
+    particleColor: '#c99352',
+  },
+  iron_ingot: {
+    id: 'iron_ingot',
+    name: 'Lingotto Ferro',
+    nodeLabel: 'Lingotto di Ferro',
+    isRefined: true,
+    requiredTier: 2,
+    sellValue: 45,
+    baseYield: 1,
+    maxHp: 1,
+    uiColor: '#e2e8f0',
+    particleColor: '#cbd5e1',
+  },
+  copper_ingot: {
+    id: 'copper_ingot',
+    name: 'Lingotto Rame',
+    nodeLabel: 'Lingotto di Rame',
+    isRefined: true,
+    requiredTier: 2,
+    sellValue: 55,
+    baseYield: 1,
+    maxHp: 1,
+    uiColor: '#f97316',
+    particleColor: '#ea7029',
   },
 };
 
@@ -249,6 +305,9 @@ export function createEmptyInventory(): Record<ResourceType, number> {
     iron: 0,
     copper: 0,
     crystal: 0,
+    plank: 0,
+    iron_ingot: 0,
+    copper_ingot: 0,
   };
 }
 

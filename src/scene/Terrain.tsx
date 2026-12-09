@@ -289,7 +289,7 @@ export function Terrain() {
 
   return (
     <group name="terrain-diorama">
-      <mesh geometry={geometry} material={material} receiveShadow castShadow />
+      <mesh name="terrain-surface" geometry={geometry} material={material} receiveShadow castShadow />
       <mesh geometry={skirtGeometry} material={skirtMaterial} receiveShadow />
     </group>
   );

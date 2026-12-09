@@ -1,0 +1,635 @@
+import { useEffect, useMemo, useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
+import * as THREE from 'three';
+import { getProceduralPBR } from '../assets/proceduralTextures';
+import { rotationToDelta, type GridRotation } from '../config/buildings';
+import { RESOURCE_DEFS } from '../config/resources';
+import {
+  FACTORY_FIXED_DT,
+  tickFactory,
+  type PlacedBuilding,
+} from '../engine/factoryEngine';
+import { getTerrainHeight, gridToWorld } from '../engine/terrain';
+import { factorySim, useBuildStore } from '../store/useBuildStore';
+import { useGameStore } from '../store/useGameStore';
+
+const MAX_CONVEYORS = 600;
+const MAX_BELT_ITEMS = 450;
+const MAX_SMOKE_PUFFS = 80;
+
+const dummy = new THREE.Object3D();
+const tempColor = new THREE.Color();
+
+function rotToRadY(rot: GridRotation): number {
+  switch (rot) {
+    case 0:
+      return 0;
+    case 90:
+      return Math.PI / 2;
+    case 180:
+      return Math.PI;
+    case 270:
+      return -Math.PI / 2;
+  }
+}
+
+/** Genera una texture procedurale 256x256 tileable per il tappeto del nastro con frecce direzionali. */
+function createConveyorBeltTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  // Base gomma industriale scura
+  ctx.fillStyle = '#1e242c';
+  ctx.fillRect(0, 0, size, size);
+
+  // Scanalature trasversali dei rulli
+  ctx.fillStyle = '#2a323d';
+  for (let y = 0; y < size; y += 32) {
+    ctx.fillRect(14, y, size - 28, 6);
+  }
+
+  // Bande laterali metalliche
+  ctx.fillStyle = '#3c4654';
+  ctx.fillRect(0, 0, 18, size);
+  ctx.fillRect(size - 18, 0, 18, size);
+
+  // Frecce direzionali verso +Z (che scorrono via UV offset)
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 10;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  for (let y = 48; y < size; y += 128) {
+    ctx.beginPath();
+    ctx.moveTo(size * 0.3, y - 16);
+    ctx.lineTo(size * 0.5, y + 20);
+    ctx.lineTo(size * 0.7, y - 16);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 8;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+interface SmokeSlot {
+  active: boolean;
+  x: number;
+  y: number;
+  z: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+}
+
+/**
+ * Motore di rendering 3D PBR per la fabbrica + driver simulazione a 20 Hz:
+ * - Nastri trasportatori in InstancedMesh con texture UV animata
+ * - Oggetti/lingotti in movimento sui nastri in un unico InstancedMesh con curve morbide
+ * - Edifici PBR dettagliati (Trivelle rotanti, Segherie, Fornaci incandescenti + fumo, Generatori, Solari)
+ * Zero useState in useFrame (Regole 1, 2, 3).
+ */
+export function FactoryRenderer() {
+  const buildingsVersion = useBuildStore((s) => s.buildingsVersion);
+
+  const conveyorFrameRef = useRef<THREE.InstancedMesh>(null);
+  const conveyorBeltRef = useRef<THREE.InstancedMesh>(null);
+  const beltItemsRef = useRef<THREE.InstancedMesh>(null);
+  const smokeRef = useRef<THREE.InstancedMesh>(null);
+
+  // Refs per animazioni macchinari (punte trivelle, lame segherie, bocche fornaci)
+  const drillBitRefs = useRef<Map<string, THREE.Mesh>>(new Map());
+  const sawBladeRefs = useRef<Map<string, THREE.Mesh>>(new Map());
+  const furnaceGlowRefs = useRef<Map<string, THREE.Mesh>>(new Map());
+
+  const simAccumRef = useRef(0);
+  const powerSyncAccumRef = useRef(0);
+  const smokeSpawnAccumRef = useRef(0);
+  const smokeCursorRef = useRef(0);
+
+  const smokePoolRef = useRef<SmokeSlot[]>(
+    Array.from({ length: MAX_SMOKE_PUFFS }, () => ({
+      active: false,
+      x: 0,
+      y: -999,
+      z: 0,
+      vy: 0.9,
+      life: 0,
+      maxLife: 2.2,
+    }))
+  );
+
+  // Elenco edifici non-conveyor per rendering PBR dedicato
+  const machines = useMemo(() => {
+    void buildingsVersion;
+    const list: PlacedBuilding[] = [];
+    factorySim.buildings.forEach((b) => {
+      if (b.type !== 'conveyor') list.push(b);
+    });
+    return list;
+  }, [buildingsVersion]);
+
+  const assets = useMemo(() => {
+    const asphalt = getProceduralPBR('asphalt');
+    const rock = getProceduralPBR('rock');
+    const dirt = getProceduralPBR('dirt');
+    const beltTex = createConveyorBeltTexture();
+
+    const conveyorFrameGeo = new THREE.BoxGeometry(1.68, 0.24, 1.98);
+    conveyorFrameGeo.translate(0, 0.14, 0);
+
+    const conveyorBeltGeo = new THREE.BoxGeometry(1.42, 0.08, 2.0);
+    conveyorBeltGeo.translate(0, 0.28, 0);
+
+    const beltItemGeo = new THREE.BoxGeometry(0.46, 0.24, 0.56);
+    const smokeGeo = new THREE.DodecahedronGeometry(0.28, 0);
+
+    const steelDarkMat = new THREE.MeshStandardMaterial({
+      color: '#2d3642',
+      normalMap: rock.normalMap,
+      roughnessMap: rock.roughnessMap,
+      roughness: 0.45,
+      metalness: 0.78,
+    });
+
+    const steelLightMat = new THREE.MeshStandardMaterial({
+      color: '#8e99a8',
+      normalMap: rock.normalMap,
+      roughness: 0.32,
+      metalness: 0.86,
+    });
+
+    const conveyorBeltMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      map: beltTex,
+      normalMap: asphalt.normalMap,
+      roughnessMap: asphalt.roughnessMap,
+      roughness: 0.72,
+      metalness: 0.12,
+    });
+
+    const beltItemMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      normalMap: rock.normalMap,
+      roughnessMap: rock.roughnessMap,
+      roughness: 0.38,
+      metalness: 0.45,
+    });
+
+    const minerAccentMat = new THREE.MeshStandardMaterial({
+      color: '#e08e26',
+      normalMap: rock.normalMap,
+      roughness: 0.42,
+      metalness: 0.55,
+    });
+
+    const sawmillAccentMat = new THREE.MeshStandardMaterial({
+      color: '#2e8b57',
+      normalMap: rock.normalMap,
+      roughness: 0.48,
+      metalness: 0.42,
+    });
+
+    const timberMat = new THREE.MeshStandardMaterial({
+      color: '#7f5838',
+      map: dirt.map,
+      normalMap: dirt.normalMap,
+      roughnessMap: dirt.roughnessMap,
+      roughness: 0.9,
+    });
+
+    const furnaceBodyMat = new THREE.MeshStandardMaterial({
+      color: '#3f3b3b',
+      map: rock.map,
+      normalMap: rock.normalMap,
+      roughnessMap: rock.roughnessMap,
+      roughness: 0.78,
+      metalness: 0.45,
+    });
+
+    const furnaceGlowMat = new THREE.MeshStandardMaterial({
+      color: '#ff9b42',
+      emissive: new THREE.Color('#ff5a14'),
+      emissiveIntensity: 2.3,
+      roughness: 0.2,
+      toneMapped: false,
+    });
+
+    const coalGenMat = new THREE.MeshStandardMaterial({
+      color: '#475569',
+      normalMap: rock.normalMap,
+      roughness: 0.5,
+      metalness: 0.65,
+    });
+
+    const solarPanelMat = new THREE.MeshPhysicalMaterial({
+      color: '#123a6f',
+      normalMap: asphalt.normalMap,
+      normalScale: new THREE.Vector2(0.15, 0.15),
+      roughness: 0.12,
+      metalness: 0.52,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.06,
+      envMapIntensity: 1.65,
+    });
+
+    const smokeMat = new THREE.MeshStandardMaterial({
+      color: '#cbd5e1',
+      roughness: 0.95,
+      metalness: 0.0,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+    });
+
+    return {
+      beltTex,
+      conveyorFrameGeo,
+      conveyorBeltGeo,
+      beltItemGeo,
+      smokeGeo,
+      steelDarkMat,
+      steelLightMat,
+      conveyorBeltMat,
+      beltItemMat,
+      minerAccentMat,
+      sawmillAccentMat,
+      timberMat,
+      furnaceBodyMat,
+      furnaceGlowMat,
+      coalGenMat,
+      solarPanelMat,
+      smokeMat,
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      assets.beltTex.dispose();
+      assets.conveyorFrameGeo.dispose();
+      assets.conveyorBeltGeo.dispose();
+      assets.beltItemGeo.dispose();
+      assets.smokeGeo.dispose();
+      assets.steelDarkMat.dispose();
+      assets.steelLightMat.dispose();
+      assets.conveyorBeltMat.dispose();
+      assets.beltItemMat.dispose();
+      assets.minerAccentMat.dispose();
+      assets.sawmillAccentMat.dispose();
+      assets.timberMat.dispose();
+      assets.furnaceBodyMat.dispose();
+      assets.furnaceGlowMat.dispose();
+      assets.coalGenMat.dispose();
+      assets.solarPanelMat.dispose();
+      assets.smokeMat.dispose();
+    };
+  }, [assets]);
+
+  // Aggiorna le matrici InstancedMesh dei nastri quando cambia la griglia
+  useEffect(() => {
+    const frameMesh = conveyorFrameRef.current;
+    const beltMesh = conveyorBeltRef.current;
+    if (!frameMesh || !beltMesh) return;
+
+    let count = 0;
+    factorySim.buildings.forEach((b) => {
+      if (b.type !== 'conveyor' || count >= MAX_CONVEYORS) return;
+      dummy.position.set(b.x, b.y, b.z);
+      dummy.rotation.set(0, rotToRadY(b.rotation), 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+
+      frameMesh.setMatrixAt(count, dummy.matrix);
+      beltMesh.setMatrixAt(count, dummy.matrix);
+      count++;
+    });
+
+    frameMesh.count = count;
+    beltMesh.count = count;
+    frameMesh.instanceMatrix.needsUpdate = true;
+    beltMesh.instanceMatrix.needsUpdate = true;
+  }, [buildingsVersion]);
+
+  // Loop 3D: simulazione 20 Hz, animazione UV nastri, interpolazione oggetti, rotori e fumo (zero useState)
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 0.08);
+
+    // 1. Simulazione fabbrica a timestep fisso 20 Hz
+    simAccumRef.current += dt;
+    while (simAccumRef.current >= FACTORY_FIXED_DT) {
+      simAccumRef.current -= FACTORY_FIXED_DT;
+      const game = useGameStore.getState();
+      tickFactory(factorySim, FACTORY_FIXED_DT, {
+        onDeliverToBase: game.deliverResourceToBase,
+        consumeCoalFromGlobal: game.consumeCoalFromGlobal,
+      });
+    }
+
+    // Sincronizza KPI energia verso HUD ogni 0.25s (solo se variati)
+    powerSyncAccumRef.current += dt;
+    if (powerSyncAccumRef.current >= 0.25) {
+      powerSyncAccumRef.current = 0;
+      useBuildStore.getState().syncPowerStats();
+    }
+
+    // 2. Scroll UV continuo dei nastri trasportatori
+    assets.beltTex.offset.y = (assets.beltTex.offset.y - dt * 0.95) % 1;
+
+    // 3. Aggiornamento InstancedMesh degli oggetti in movimento sui nastri (con curve morbide)
+    const itemMesh = beltItemsRef.current;
+    if (itemMesh) {
+      const items = factorySim.beltItems;
+      const count = Math.min(items.length, MAX_BELT_ITEMS);
+
+      for (let i = 0; i < count; i++) {
+        const item = items[i];
+        const center = gridToWorld(item.gx, item.gz);
+        const from = gridToWorld(item.fromGx, item.fromGz);
+        const belt = factorySim.buildings.get(`${item.gx},${item.gz}`);
+
+        const entryX = (from.x + center.x) * 0.5;
+        const entryZ = (from.z + center.z) * 0.5;
+
+        let exitX = center.x;
+        let exitZ = center.z;
+        if (belt) {
+          const [dgx, dgz] = rotationToDelta(belt.rotation);
+          const next = gridToWorld(item.gx + dgx, item.gz + dgz);
+          exitX = (center.x + next.x) * 0.5;
+          exitZ = (center.z + next.z) * 0.5;
+        }
+
+        // Interpolazione quadratica di Bézier (ingresso → centro cella → uscita) per curve automatiche morbide
+        const t = Math.max(0, Math.min(1, item.progress));
+        const invT = 1 - t;
+        const wx = invT * invT * entryX + 2 * invT * t * center.x + t * t * exitX;
+        const wz = invT * invT * entryZ + 2 * invT * t * center.z + t * t * exitZ;
+        const wy = getTerrainHeight(wx, wz) + 0.44;
+
+        dummy.position.set(wx, wy, wz);
+        dummy.rotation.set(0, belt ? rotToRadY(belt.rotation) : 0, 0);
+        const isRefined = RESOURCE_DEFS[item.resource].isRefined;
+        dummy.scale.set(isRefined ? 1.05 : 0.88, isRefined ? 0.72 : 1.0, isRefined ? 1.15 : 0.88);
+        dummy.updateMatrix();
+
+        itemMesh.setMatrixAt(i, dummy.matrix);
+        tempColor.set(RESOURCE_DEFS[item.resource].uiColor);
+        itemMesh.setColorAt(i, tempColor);
+      }
+
+      itemMesh.count = count;
+      itemMesh.instanceMatrix.needsUpdate = true;
+      if (itemMesh.instanceColor) itemMesh.instanceColor.needsUpdate = true;
+    }
+
+    // 4. Animazioni macchinari (punta trivella, lama segheria, bocca fornace)
+    factorySim.buildings.forEach((b) => {
+      if (b.type === 'miner') {
+        const bit = drillBitRefs.current.get(b.id);
+        if (bit && b.active) {
+          bit.rotation.y += dt * 10 * factorySim.power.efficiency;
+        }
+      } else if (b.type === 'sawmill') {
+        const blade = sawBladeRefs.current.get(b.id);
+        if (blade && b.active) {
+          blade.rotation.x += dt * 14 * factorySim.power.efficiency;
+        }
+      } else if (b.type === 'furnace') {
+        const glow = furnaceGlowRefs.current.get(b.id);
+        if (glow) {
+          glow.visible = b.active;
+        }
+      }
+    });
+
+    // 5. Fumo leggero dai camini di Fornaci e Generatori a Carbone attivi (InstancedMesh)
+    smokeSpawnAccumRef.current += dt;
+    if (smokeSpawnAccumRef.current >= 0.32) {
+      smokeSpawnAccumRef.current = 0;
+      const pool = smokePoolRef.current;
+
+      factorySim.buildings.forEach((b) => {
+        if (!b.active) return;
+        if (b.type !== 'furnace' && b.type !== 'coal_generator') return;
+
+        const slot = pool[smokeCursorRef.current];
+        smokeCursorRef.current = (smokeCursorRef.current + 1) % MAX_SMOKE_PUFFS;
+        slot.active = true;
+        slot.x = b.x + (Math.random() - 0.5) * 0.2;
+        slot.y = b.y + 2.75;
+        slot.z = b.z + (Math.random() - 0.5) * 0.2;
+        slot.vy = 0.85 + Math.random() * 0.45;
+        slot.maxLife = 2.0 + Math.random() * 0.8;
+        slot.life = slot.maxLife;
+      });
+    }
+
+    const smokeMesh = smokeRef.current;
+    if (smokeMesh) {
+      const pool = smokePoolRef.current;
+      let activeSmoke = 0;
+
+      for (let i = 0; i < MAX_SMOKE_PUFFS; i++) {
+        const p = pool[i];
+        if (!p.active) continue;
+        p.life -= dt;
+        if (p.life <= 0) {
+          p.active = false;
+          continue;
+        }
+        p.y += p.vy * dt;
+        p.x += 0.22 * dt;
+        const progress = 1 - p.life / p.maxLife;
+        const scale = 0.45 + progress * 1.15;
+
+        dummy.position.set(p.x, p.y, p.z);
+        dummy.rotation.set(progress * 2, progress * 1.4, 0);
+        dummy.scale.setScalar(scale * (1 - progress * 0.35));
+        dummy.updateMatrix();
+        smokeMesh.setMatrixAt(activeSmoke, dummy.matrix);
+        activeSmoke++;
+      }
+
+      smokeMesh.count = activeSmoke;
+      smokeMesh.instanceMatrix.needsUpdate = true;
+    }
+  });
+
+  return (
+    <group name="factory-renderer">
+      {/* Nastri Trasportatori (InstancedMesh) */}
+      <instancedMesh
+        ref={conveyorFrameRef}
+        args={[assets.conveyorFrameGeo, assets.steelDarkMat, MAX_CONVEYORS]}
+        count={0}
+        castShadow
+        receiveShadow
+        frustumCulled={false}
+      />
+      <instancedMesh
+        ref={conveyorBeltRef}
+        args={[assets.conveyorBeltGeo, assets.conveyorBeltMat, MAX_CONVEYORS]}
+        count={0}
+        receiveShadow
+        frustumCulled={false}
+      />
+
+      {/* Oggetti & Lingotti sui Nastri (unico InstancedMesh) */}
+      <instancedMesh
+        ref={beltItemsRef}
+        args={[assets.beltItemGeo, assets.beltItemMat, MAX_BELT_ITEMS]}
+        count={0}
+        castShadow
+        frustumCulled={false}
+      />
+
+      {/* Fumo camini (unico InstancedMesh) */}
+      <instancedMesh
+        ref={smokeRef}
+        args={[assets.smokeGeo, assets.smokeMat, MAX_SMOKE_PUFFS]}
+        count={0}
+        frustumCulled={false}
+      />
+
+      {/* Macchinari PBR piazzati */}
+      {machines.map((b) => {
+        const rotY = rotToRadY(b.rotation);
+        return (
+          <group key={b.id} position={[b.x, b.y, b.z]} rotation={[0, rotY, 0]}>
+            {b.type === 'miner' && (
+              <group>
+                {/* Basamento */}
+                <mesh material={assets.steelDarkMat} position={[0, 0.25, 0]} castShadow receiveShadow>
+                  <boxGeometry args={[1.75, 0.5, 1.75]} />
+                </mesh>
+                {/* Corpo motore ambra */}
+                <mesh material={assets.minerAccentMat} position={[0, 1.05, -0.1]} castShadow>
+                  <boxGeometry args={[1.25, 1.15, 1.25]} />
+                </mesh>
+                {/* Punta trivella rotante */}
+                <mesh
+                  ref={(el) => {
+                    if (el) drillBitRefs.current.set(b.id, el);
+                    else drillBitRefs.current.delete(b.id);
+                  }}
+                  material={assets.steelLightMat}
+                  position={[0, 0.42, 0]}
+                  rotation={[Math.PI, 0, 0]}
+                  castShadow
+                >
+                  <coneGeometry args={[0.45, 0.95, 6]} />
+                </mesh>
+                {/* Bocchetta di scarico (+Z) */}
+                <mesh material={assets.steelDarkMat} position={[0, 0.52, 0.88]} castShadow>
+                  <boxGeometry args={[0.72, 0.44, 0.36]} />
+                </mesh>
+              </group>
+            )}
+
+            {b.type === 'sawmill' && (
+              <group>
+                <mesh material={assets.timberMat} position={[0, 0.22, 0]} castShadow receiveShadow>
+                  <boxGeometry args={[1.78, 0.44, 1.78]} />
+                </mesh>
+                <mesh material={assets.sawmillAccentMat} position={[0, 1.22, 0]} castShadow>
+                  <boxGeometry args={[1.55, 0.24, 1.55]} />
+                </mesh>
+                {/* Pilastri */}
+                <mesh material={assets.steelDarkMat} position={[-0.65, 0.78, -0.65]} castShadow>
+                  <boxGeometry args={[0.16, 0.9, 0.16]} />
+                </mesh>
+                <mesh material={assets.steelDarkMat} position={[0.65, 0.78, -0.65]} castShadow>
+                  <boxGeometry args={[0.16, 0.9, 0.16]} />
+                </mesh>
+                <mesh material={assets.steelDarkMat} position={[-0.65, 0.78, 0.65]} castShadow>
+                  <boxGeometry args={[0.16, 0.9, 0.16]} />
+                </mesh>
+                <mesh material={assets.steelDarkMat} position={[0.65, 0.78, 0.65]} castShadow>
+                  <boxGeometry args={[0.16, 0.9, 0.16]} />
+                </mesh>
+                {/* Lama circolare */}
+                <mesh
+                  ref={(el) => {
+                    if (el) sawBladeRefs.current.set(b.id, el);
+                    else sawBladeRefs.current.delete(b.id);
+                  }}
+                  material={assets.steelLightMat}
+                  position={[0, 0.68, 0]}
+                  rotation={[0, 0, Math.PI / 2]}
+                  castShadow
+                >
+                  <cylinderGeometry args={[0.42, 0.42, 0.06, 12]} />
+                </mesh>
+              </group>
+            )}
+
+            {b.type === 'furnace' && (
+              <group>
+                <mesh material={assets.furnaceBodyMat} position={[0, 0.75, 0]} castShadow receiveShadow>
+                  <boxGeometry args={[1.72, 1.5, 1.72]} />
+                </mesh>
+                {/* Camino */}
+                <mesh material={assets.steelDarkMat} position={[0, 2.05, -0.15]} castShadow>
+                  <cylinderGeometry args={[0.32, 0.44, 1.35, 8]} />
+                </mesh>
+                {/* Bocca incandescente (attiva Bloom quando la fornace fonde) */}
+                <mesh
+                  ref={(el) => {
+                    if (el) furnaceGlowRefs.current.set(b.id, el);
+                    else furnaceGlowRefs.current.delete(b.id);
+                  }}
+                  material={assets.furnaceGlowMat}
+                  position={[0, 0.56, 0.87]}
+                  visible={b.active}
+                >
+                  <boxGeometry args={[0.78, 0.48, 0.06]} />
+                </mesh>
+              </group>
+            )}
+
+            {b.type === 'coal_generator' && (
+              <group>
+                <mesh material={assets.steelDarkMat} position={[0, 0.22, 0]} castShadow receiveShadow>
+                  <boxGeometry args={[1.82, 0.44, 1.82]} />
+                </mesh>
+                <mesh material={assets.coalGenMat} position={[0, 0.95, 0]} castShadow>
+                  <boxGeometry args={[1.45, 1.05, 1.35]} />
+                </mesh>
+                <mesh material={assets.steelDarkMat} position={[-0.35, 2.0, -0.25]} castShadow>
+                  <cylinderGeometry args={[0.24, 0.3, 1.35, 8]} />
+                </mesh>
+                <mesh material={assets.minerAccentMat} position={[0.4, 1.05, 0.68]}>
+                  <boxGeometry args={[0.45, 0.35, 0.08]} />
+                </mesh>
+              </group>
+            )}
+
+            {b.type === 'solar_panel' && (
+              <group>
+                <mesh material={assets.steelDarkMat} position={[0, 0.45, 0]} castShadow receiveShadow>
+                  <cylinderGeometry args={[0.18, 0.28, 0.9, 8]} />
+                </mesh>
+                {/* Pannello fotovoltaico inclinato riflettente */}
+                <group position={[0, 0.98, 0]} rotation={[0.42, 0, 0]}>
+                  <mesh material={assets.steelLightMat} castShadow>
+                    <boxGeometry args={[1.82, 0.08, 1.65]} />
+                  </mesh>
+                  <mesh material={assets.solarPanelMat} position={[0, 0.05, 0]}>
+                    <boxGeometry args={[1.7, 0.03, 1.52]} />
+                  </mesh>
+                </group>
+              </group>
+            )}
+          </group>
+        );
+      })}
+    </group>
+  );
+}

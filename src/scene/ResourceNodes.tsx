@@ -9,6 +9,7 @@ import { getToolConfig } from '../config/resources';
 import { getDistanceToRiver, getTerrainHeight, getTerrainSlope } from '../engine/terrain';
 import { type ResourceNodeType, type WorldNode } from '../engine/worldNodes';
 import { toolAnimState, triggerToolSwing } from '../store/harvestFeedback';
+import { useBuildStore } from '../store/useBuildStore';
 import { useGameStore } from '../store/useGameStore';
 import { useSettingsStore, type FoliageDensity } from '../store/useSettingsStore';
 import { getHoveredNode, setHoveredNode } from '../store/targetingState';
@@ -476,6 +477,8 @@ export function ResourceNodes() {
     const onMouseDown = (e: MouseEvent) => {
       if (e.button !== 0) return;
       if (useGameStore.getState().upgradeModalOpen) return;
+      const buildState = useBuildStore.getState();
+      if (buildState.selectedBuilding !== null || buildState.demolishMode) return;
       mouseHeldRef.current = true;
       toolAnimState.isMiningHeld = true;
     };

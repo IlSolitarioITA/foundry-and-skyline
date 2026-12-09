@@ -1,9 +1,11 @@
 import { useEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import { BUILDING_ORDER } from '../config/buildings';
 import { GAME_CONFIG } from '../config/gameConfig';
 import { getSpeedConfig } from '../config/resources';
 import { getTerrainHeight } from '../engine/terrain';
+import { useBuildStore } from '../store/useBuildStore';
 import { useGameStore } from '../store/useGameStore';
 import { cameraSyncState } from '../store/targetingState';
 
@@ -129,6 +131,36 @@ export function CameraRig() {
 
       if (store.upgradeModalOpen) return;
 
+      const build = useBuildStore.getState();
+
+      if (e.code === 'KeyB' && !e.repeat) {
+        build.toggleBuildBar();
+        return;
+      }
+
+      if (e.code === 'KeyX' && !e.repeat) {
+        build.toggleDemolishMode();
+        return;
+      }
+
+      if (e.code === 'KeyR' && !e.repeat && build.selectedBuilding !== null) {
+        build.rotateClockwise();
+        return;
+      }
+
+      if (e.code === 'Escape' && (build.selectedBuilding !== null || build.demolishMode)) {
+        build.cancelBuildMode();
+        return;
+      }
+
+      if (build.buildBarOpen && !e.repeat && e.code.startsWith('Digit')) {
+        const idx = Number(e.code.slice(5)) - 1;
+        if (idx >= 0 && idx < BUILDING_ORDER.length) {
+          build.selectBuilding(BUILDING_ORDER[idx]);
+          return;
+        }
+      }
+
       if (e.code === 'KeyV' && !e.repeat) {
         store.toggleCameraMode();
         return;
@@ -172,6 +204,10 @@ export function CameraRig() {
       }
 
       if (e.button === 2 || e.button === 1) {
+        const build = useBuildStore.getState();
+        if (e.button === 2 && (build.selectedBuilding !== null || build.demolishMode)) {
+          return;
+        }
         rightDraggingRef.current = true;
         lastMouseRef.current = { x: e.clientX, y: e.clientY };
       }

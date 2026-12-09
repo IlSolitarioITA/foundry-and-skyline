@@ -6,6 +6,8 @@ import { LightingAndSky } from './LightingAndSky';
 import { Terrain } from './Terrain';
 import { RiverWater } from './RiverWater';
 import { BaseHub } from './BaseHub';
+import { BuildGhost } from './BuildGhost';
+import { FactoryRenderer } from './FactoryRenderer';
 import { ResourceNodes } from './ResourceNodes';
 import { HarvestParticles } from './HarvestParticles';
 import { FirstPersonTool } from './FirstPersonTool';
@@ -36,6 +38,8 @@ export function GameCanvas() {
           <Terrain />
           <RiverWater />
           <BaseHub />
+          <FactoryRenderer />
+          <BuildGhost />
           <ResourceNodes />
           <HarvestParticles />
           <FirstPersonTool />
