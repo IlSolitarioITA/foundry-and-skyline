@@ -6,8 +6,12 @@ import {
   deltaToRotation,
   type GridRotation,
 } from '../config/buildings';
-import { cellKey, validatePlacement } from '../engine/factoryEngine';
-import { getTerrainHeight, gridToWorld, worldToGrid } from '../engine/terrain';
+import {
+  cellKey,
+  getBuildingWorldCenter,
+  validatePlacement,
+} from '../engine/factoryEngine';
+import { getTerrainHeight, worldToGrid } from '../engine/terrain';
 import { factorySim, useBuildStore } from '../store/useBuildStore';
 import { useGameStore } from '../store/useGameStore';
 
@@ -43,10 +47,11 @@ export function BuildGhost() {
 
   const ghostGroupRef = useRef<THREE.Group>(null);
   const bodyMeshRef = useRef<THREE.Mesh>(null);
+  const frameMeshRef = useRef<THREE.Mesh>(null);
   const arrowGroupRef = useRef<THREE.Group>(null);
 
   const hoveredCellRef = useRef<{ gx: number; gz: number; valid: boolean } | null>(null);
-  const draggingConveyorRef = useRef(false);
+  const draggingLineRef = useRef(false);
   const lastDragCellRef = useRef<{ gx: number; gz: number } | null>(null);
 
   const { holoMat, arrowMat, frameMat } = useMemo(() => {
@@ -104,7 +109,7 @@ export function BuildGhost() {
 
       if (e.button === 2 && (build.selectedBuilding !== null || build.demolishMode)) {
         build.cancelBuildMode();
-        draggingConveyorRef.current = false;
+        draggingLineRef.current = false;
         lastDragCellRef.current = null;
         return;
       }
@@ -119,10 +124,10 @@ export function BuildGhost() {
       }
 
       if (build.selectedBuilding) {
-        if (build.selectedBuilding === 'conveyor') {
-          draggingConveyorRef.current = true;
+        if (build.selectedBuilding === 'conveyor' || build.selectedBuilding === 'road') {
+          draggingLineRef.current = true;
           lastDragCellRef.current = { gx: cell.gx, gz: cell.gz };
-          build.placeBuilding('conveyor', cell.gx, cell.gz, build.rotation, false);
+          build.placeBuilding(build.selectedBuilding, cell.gx, cell.gz, build.rotation, false);
         } else {
           build.placeBuilding(build.selectedBuilding, cell.gx, cell.gz, build.rotation, false);
         }
@@ -131,13 +136,13 @@ export function BuildGhost() {
 
     const onMouseUp = (e: MouseEvent) => {
       if (e.button === 0) {
-        draggingConveyorRef.current = false;
+        draggingLineRef.current = false;
         lastDragCellRef.current = null;
       }
     };
 
     const onBlur = () => {
-      draggingConveyorRef.current = false;
+      draggingLineRef.current = false;
       lastDragCellRef.current = null;
     };
 
@@ -188,23 +193,33 @@ export function BuildGhost() {
 
     const pt = hits[0].point;
     const { gx, gz } = worldToGrid(pt.x, pt.z);
-    const { x, z } = gridToWorld(gx, gz);
+    const activeFp = build.selectedBuilding ? BUILDING_DEFS[build.selectedBuilding].footprint : 1;
+    const { x, z } = getBuildingWorldCenter(gx, gz, activeFp);
     const y = getTerrainHeight(x, z);
 
     group.visible = true;
     group.position.set(x, y, z);
 
     if (build.demolishMode) {
-      const hasBuilding = factorySim.buildings.has(cellKey(gx, gz));
+      const existing = factorySim.buildings.get(cellKey(gx, gz));
+      const hasBuilding = existing !== undefined;
+      if (existing) {
+        group.position.set(existing.x, existing.y, existing.z);
+      }
       const c = hasBuilding ? demolishColor : idleDemolishColor;
       holoMat.color.copy(c);
       holoMat.emissive.copy(c);
       frameMat.color.copy(c);
       frameMat.emissive.copy(c);
 
+      const fp = existing ? existing.footprint : 1;
+      const span = fp === 2 ? 3.8 : 1.9;
       if (bodyMeshRef.current) {
-        bodyMeshRef.current.scale.set(1.9, 1.4, 1.9);
+        bodyMeshRef.current.scale.set(span, 1.4, span);
         bodyMeshRef.current.position.y = 0.72;
+      }
+      if (frameMeshRef.current) {
+        frameMeshRef.current.scale.set(fp, fp, 1);
       }
       if (arrowGroupRef.current) arrowGroupRef.current.visible = false;
       hoveredCellRef.current = { gx, gz, valid: hasBuilding };
@@ -214,22 +229,23 @@ export function BuildGhost() {
     const bType = build.selectedBuilding!;
     const def = BUILDING_DEFS[bType];
 
-    // Trascinamento continuo per i Nastri Trasportatori
-    if (draggingConveyorRef.current && bType === 'conveyor' && lastDragCellRef.current) {
+    // Trascinamento continuo per Nastri Trasportatori e Strade Asfaltate
+    if (draggingLineRef.current && (bType === 'conveyor' || bType === 'road') && lastDragCellRef.current) {
       const prev = lastDragCellRef.current;
       if (prev.gx !== gx || prev.gz !== gz) {
         const dgx = gx - prev.gx;
         const dgz = gz - prev.gz;
         const autoRot = deltaToRotation(dgx, dgz);
 
-        // Orienta il nastro precedente verso la nuova cella per curve automatiche fluide
-        const prevBld = factorySim.buildings.get(cellKey(prev.gx, prev.gz));
-        if (prevBld && prevBld.type === 'conveyor') {
-          prevBld.rotation = autoRot;
+        if (bType === 'conveyor') {
+          const prevBld = factorySim.buildings.get(cellKey(prev.gx, prev.gz));
+          if (prevBld && prevBld.type === 'conveyor') {
+            prevBld.rotation = autoRot;
+          }
+          build.setRotation(autoRot);
         }
 
-        build.setRotation(autoRot);
-        build.placeBuilding('conveyor', gx, gz, autoRot, true);
+        build.placeBuilding(bType, gx, gz, autoRot, true);
         lastDragCellRef.current = { gx, gz };
       }
     }
@@ -244,11 +260,23 @@ export function BuildGhost() {
     frameMat.color.copy(c);
     frameMat.emissive.copy(c);
 
-    // Altezza sagoma olografica per tipo di edificio
-    const h = bType === 'conveyor' ? 0.36 : bType === 'solar_panel' ? 1.15 : 1.75;
+    // Dimensione olografica per footprint 1x1 o 2x2
+    const span = def.footprint === 2 ? 3.7 : 1.75;
+    const h =
+      bType === 'conveyor' || bType === 'road'
+        ? 0.34
+        : bType === 'solar_panel' || bType === 'park'
+          ? 1.15
+          : bType === 'apartment'
+            ? 3.8
+            : 1.9;
+
     if (bodyMeshRef.current) {
-      bodyMeshRef.current.scale.set(1.75, h, 1.75);
+      bodyMeshRef.current.scale.set(span, h, span);
       bodyMeshRef.current.position.y = h * 0.5 + 0.04;
+    }
+    if (frameMeshRef.current) {
+      frameMeshRef.current.scale.set(def.footprint, def.footprint, 1);
     }
 
     if (arrowGroupRef.current) {
@@ -264,8 +292,8 @@ export function BuildGhost() {
 
   return (
     <group ref={ghostGroupRef} visible={false} renderOrder={3}>
-      {/* Cornice base cella 2x2m */}
-      <mesh position={[0, 0.06, 0]} rotation={[-Math.PI / 2, 0, 0]} material={frameMat}>
+      {/* Cornice base cella */}
+      <mesh ref={frameMeshRef} position={[0, 0.06, 0]} rotation={[-Math.PI / 2, 0, 0]} material={frameMat}>
         <ringGeometry args={[0.88, 1.0, 4]} />
       </mesh>
 

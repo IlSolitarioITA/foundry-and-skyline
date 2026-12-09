@@ -59,11 +59,12 @@ interface GameState {
   hitNode: (id: string) => HitNodeResult;
   respawnExpiredTrees: (nowMs: number) => void;
 
-  sellAllInventory: () => void;
+  sellAllInventory: (sellMultiplier?: number) => void;
   depositAllToStorage: () => void;
-  sellAllResources: () => void;
+  sellAllResources: (sellMultiplier?: number) => void;
 
-  deliverResourceToBase: (resource: ResourceType) => void;
+  deliverResourceToBase: (resource: ResourceType, sellMultiplier?: number) => void;
+  collectTaxes: (amount: number) => void;
   consumeCoalFromGlobal: () => boolean;
   canAffordCost: (cost: UpgradeCost) => boolean;
   spendCost: (cost: UpgradeCost) => boolean;
@@ -267,7 +268,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
   },
 
-  sellAllInventory: () => {
+  sellAllInventory: (sellMultiplier = 1) => {
     const state = get();
     let earned = 0;
     let totalItems = 0;
@@ -284,11 +285,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
 
+    const finalEarned = Math.round(earned * sellMultiplier);
+    const bonusTag = sellMultiplier > 1 ? ' (+15% Mercato)' : '';
     set({
       inventory: createEmptyInventory(),
-      money: state.money + earned,
+      money: state.money + finalEarned,
     });
-    emitFloatingPopup(`+$${earned} (${totalItems} risorse vendute)`, '#34d399');
+    emitFloatingPopup(`+$${finalEarned} (${totalItems} risorse${bonusTag})`, '#34d399');
   },
 
   depositAllToStorage: () => {
@@ -315,7 +318,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     emitFloatingPopup(`+${moved} depositate in magazzino`, '#38bdf8');
   },
 
-  sellAllResources: () => {
+  sellAllResources: (sellMultiplier = 1) => {
     const state = get();
     let earned = 0;
     let totalItems = 0;
@@ -330,18 +333,19 @@ export const useGameStore = create<GameState>((set, get) => ({
       emitAlertToast('Nessuna risorsa disponibile da vendere', 'info');
       return;
     }
+    const finalEarned = Math.round(earned * sellMultiplier);
     set({
       inventory: createEmptyInventory(),
       storage: createEmptyInventory(),
-      money: state.money + earned,
+      money: state.money + finalEarned,
     });
-    emitFloatingPopup(`+$${earned} (tutto venduto)`, '#34d399');
+    emitFloatingPopup(`+$${finalEarned} (tutto venduto)`, '#34d399');
   },
 
-  deliverResourceToBase: (resource) => {
+  deliverResourceToBase: (resource, sellMultiplier = 1) => {
     const state = get();
     if (state.autoSellEnabled) {
-      const value = RESOURCE_DEFS[resource].sellValue;
+      const value = Math.round(RESOURCE_DEFS[resource].sellValue * sellMultiplier);
       set({ money: state.money + value });
     } else {
       set({
@@ -351,6 +355,12 @@ export const useGameStore = create<GameState>((set, get) => ({
         },
       });
     }
+  },
+
+  collectTaxes: (amount) => {
+    if (amount <= 0) return;
+    set((state) => ({ money: state.money + amount }));
+    emitFloatingPopup(`+$${amount} Tasse Cittadine`, '#34d399');
   },
 
   consumeCoalFromGlobal: () => {

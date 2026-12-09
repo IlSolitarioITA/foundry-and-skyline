@@ -7,9 +7,11 @@ import {
   Compass,
   Eye,
   Map as MapIcon,
-  Pickaxe,
   Repeat,
   Settings,
+  Smile,
+  TrendingUp,
+  Users,
   Wrench,
   Zap,
 } from 'lucide-react';
@@ -18,7 +20,6 @@ import {
   RESOURCE_DEFS,
   RESOURCE_ORDER,
   getBackpackConfig,
-  getToolConfig,
   getTotalInventoryCount,
 } from '../config/resources';
 import { useBuildStore } from '../store/useBuildStore';
@@ -33,8 +34,8 @@ import { UpgradeModal } from './UpgradeModal';
 
 /**
  * HUD Desktop stile Cities: Skylines:
- * barra superiore compatta con Soldi ($), Rete Elettrica (kW), Zaino, risorse raw+raffinate,
- * Auto-Vendi, Officina [U], Telecamera [V], Grafica, Barra Costruzione [B] e feedback raccolta.
+ * Soldi ($), Flusso Tasse, Popolazione/Operai, Felicità, Rete Elettrica (kW),
+ * Zaino, risorse, Auto-Vendi, Officina [U], Telecamera [V], Barra Costruzione [B].
  */
 export function GameHUD() {
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -50,7 +51,6 @@ export function GameHUD() {
   const money = useGameStore((s) => s.money);
   const inventory = useGameStore((s) => s.inventory);
   const storage = useGameStore((s) => s.storage);
-  const toolLevel = useGameStore((s) => s.toolLevel);
   const backpackLevel = useGameStore((s) => s.backpackLevel);
 
   const toggleCameraMode = useGameStore((s) => s.toggleCameraMode);
@@ -61,13 +61,32 @@ export function GameHUD() {
   const powerDemandKw = useBuildStore((s) => s.powerDemandKw);
   const powerSupplyKw = useBuildStore((s) => s.powerSupplyKw);
   const powerEfficiency = useBuildStore((s) => s.powerEfficiency);
+  const city = useBuildStore((s) => s.cityStats);
 
-  const tool = getToolConfig(toolLevel);
   const backpackCap = getBackpackConfig(backpackLevel).capacity;
   const backpackUsed = getTotalInventoryCount(inventory);
   const backpackRatio = backpackUsed / backpackCap;
 
   const powerDeficit = powerDemandKw > powerSupplyKw;
+  const sellMultiplier = 1 + city.marketSellBonus;
+
+  const happinessColor =
+    city.happiness >= 75
+      ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+      : city.happiness >= 50
+        ? 'border-amber-500/45 bg-amber-500/15 text-amber-200'
+        : 'border-rose-500/60 bg-rose-500/15 text-rose-200';
+
+  const happinessTooltip = [
+    `Felicità cittadina: ${city.happiness}%`,
+    `Inquinamento medio: ${city.avgPollution}`,
+    city.industryBonusActive
+      ? 'Bonus Industria ATTIVO: +20% velocità macchinari!'
+      : 'Mantieni Felicità >75% e operai coperti per +20% velocità industriale.',
+    city.disconnectedHouses > 0
+      ? `Attenzione: ${city.disconnectedHouses} abitazioni scollegate da una strada (-50% tasse).`
+      : 'Tutte le abitazioni sono collegate alla rete stradale.',
+  ].join('\n');
 
   const presetLabel =
     preset === 'ultra'
@@ -83,9 +102,9 @@ export function GameHUD() {
   return (
     <>
       {/* Barra superiore compatta */}
-      <header className="pointer-events-auto fixed top-0 right-0 left-0 z-30 flex h-11 items-center justify-between gap-2 border-b border-slate-700/60 bg-slate-950/80 px-3 text-slate-100 backdrop-blur-md">
-        {/* Sinistra: Titolo + Economia, Rete Elettrica & Risorse */}
-        <div className="flex items-center gap-2.5 overflow-x-auto">
+      <header className="pointer-events-auto fixed top-0 right-0 left-0 z-30 flex h-11 items-center justify-between gap-2 border-b border-slate-700/60 bg-slate-950/82 px-3 text-slate-100 backdrop-blur-md">
+        {/* Sinistra: Economia, Città, Energia & Risorse */}
+        <div className="flex items-center gap-2 overflow-x-auto">
           <div className="flex shrink-0 items-center gap-1.5">
             <div className="flex h-6 w-6 items-center justify-center rounded bg-sky-500/20 text-sky-400">
               <Building2 className="h-3.5 w-3.5" />
@@ -95,13 +114,52 @@ export function GameHUD() {
             </span>
           </div>
 
-          {/* Soldi ($) */}
+          {/* Soldi ($) + Flusso Tasse */}
           <div
-            className="flex shrink-0 items-center gap-1.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 font-mono text-xs font-semibold text-emerald-300"
-            title="Denaro disponibile"
+            className="flex shrink-0 items-center gap-1.5 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2 py-1 font-mono text-xs font-semibold text-emerald-300"
+            title={
+              city.marketSellBonus > 0
+                ? 'Denaro disponibile (Mercato attivo: +15% valore vendita risorse)'
+                : 'Denaro disponibile'
+            }
           >
             <Coins className="h-3.5 w-3.5 text-emerald-400" />
             <span>${money}</span>
+            {city.taxPer10s > 0 && (
+              <span className="flex items-center gap-0.5 text-[10px] font-medium text-emerald-200/90">
+                <TrendingUp className="h-3 w-3" />+${city.taxPer10s}/10s
+              </span>
+            )}
+          </div>
+
+          {/* Popolazione / Operai */}
+          <div
+            className={`flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 font-mono text-xs font-medium ${
+              city.workersRequired > city.population && city.workersRequired > 0
+                ? 'border-amber-500/50 bg-amber-500/15 text-amber-200'
+                : 'border-slate-700/80 bg-slate-900/80 text-slate-200'
+            }`}
+            title={`Popolazione: ${city.population} abitanti · Operai richiesti dalle industrie: ${city.workersUsed}/${city.workersRequired}`}
+          >
+            <Users className="h-3.5 w-3.5 text-sky-400" />
+            <span>{city.population}</span>
+            <span className="text-[10px] text-slate-400">
+              ({city.workersUsed}/{city.workersRequired})
+            </span>
+          </div>
+
+          {/* Felicità */}
+          <div
+            className={`flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 font-mono text-xs font-semibold ${happinessColor}`}
+            title={happinessTooltip}
+          >
+            <Smile className="h-3.5 w-3.5" />
+            <span>{city.happiness}%</span>
+            {city.industryBonusActive && (
+              <span className="rounded bg-emerald-500/25 px-1 text-[9px] text-emerald-200">
+                +20%
+              </span>
+            )}
           </div>
 
           {/* Rete Elettrica (kW) */}
@@ -119,7 +177,7 @@ export function GameHUD() {
           >
             <Zap className={`h-3.5 w-3.5 ${powerDeficit ? 'text-rose-400' : 'text-emerald-400'}`} />
             <span>
-              {powerDemandKw} / {powerSupplyKw} kW
+              {powerDemandKw}/{powerSupplyKw}kW
             </span>
           </div>
 
@@ -140,17 +198,8 @@ export function GameHUD() {
             </span>
           </div>
 
-          {/* Attrezzo Tier */}
-          <div
-            className="hidden shrink-0 items-center gap-1 rounded-md border border-slate-700/80 bg-slate-900/80 px-2 py-1 text-xs text-slate-200 xl:flex"
-            title={tool.description}
-          >
-            <Pickaxe className="h-3.5 w-3.5 text-amber-400" />
-            <span className="font-mono text-[11px] text-amber-300">T{tool.level}</span>
-          </div>
-
           {/* Risorse raw & raffinate */}
-          <div className="hidden items-center gap-2 rounded-md border border-slate-800/90 bg-slate-900/65 px-2.5 py-1 font-mono text-[11px] lg:flex">
+          <div className="hidden items-center gap-2 rounded-md border border-slate-800/90 bg-slate-900/65 px-2 py-1 font-mono text-[11px] xl:flex">
             {RESOURCE_ORDER.map((res) => {
               const def = RESOURCE_DEFS[res];
               const qty = inventory[res] + storage[res];
@@ -158,7 +207,7 @@ export function GameHUD() {
                 <div
                   key={res}
                   className="flex items-center gap-1"
-                  title={`${def.name} ($${def.sellValue})`}
+                  title={`${def.name} ($${Math.round(def.sellValue * sellMultiplier)})`}
                 >
                   <span
                     className={`h-2 w-2 ${def.isRefined ? 'rotate-45 rounded-[2px]' : 'rounded-full'}`}
@@ -186,14 +235,18 @@ export function GameHUD() {
             title="Auto-Vendi: converte automaticamente in $ le risorse consegnate dai nastri al Deposito Base"
           >
             <Repeat className="h-3.5 w-3.5" />
-            <span className="hidden xl:inline">Auto-Vendi</span>
+            <span className="hidden 2xl:inline">Auto-Vendi</span>
           </button>
 
           <button
             type="button"
-            onClick={sellAllInventory}
-            className="flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-200 transition hover:bg-emerald-500/25"
-            title="Vendi tutte le risorse nello zaino"
+            onClick={() => sellAllInventory(sellMultiplier)}
+            className="flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-xs font-medium text-emerald-200 transition hover:bg-emerald-500/25"
+            title={
+              city.marketSellBonus > 0
+                ? 'Vendi tutte le risorse nello zaino (+15% bonus Mercato)'
+                : 'Vendi tutte le risorse nello zaino'
+            }
           >
             <Coins className="h-3.5 w-3.5" />
             <span>Vendi</span>
@@ -202,11 +255,11 @@ export function GameHUD() {
           <button
             type="button"
             onClick={toggleUpgradeModal}
-            className="flex items-center gap-1 rounded-md border border-amber-500/45 bg-amber-500/15 px-2.5 py-1 text-xs font-medium text-amber-200 transition hover:bg-amber-500/25"
+            className="flex items-center gap-1 rounded-md border border-amber-500/45 bg-amber-500/15 px-2 py-1 text-xs font-medium text-amber-200 transition hover:bg-amber-500/25"
             title="Apri Officina Upgrade (tasto U)"
           >
             <Wrench className="h-3.5 w-3.5" />
-            <span>Officina</span>
+            <span className="hidden sm:inline">Officina</span>
             <kbd className="rounded bg-slate-900/80 px-1 font-mono text-[10px] text-amber-300">
               U
             </kbd>
@@ -215,7 +268,7 @@ export function GameHUD() {
           <button
             type="button"
             onClick={toggleCameraMode}
-            className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition ${
+            className={`flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium transition ${
               isFirstPerson
                 ? 'border-sky-400/70 bg-sky-500/20 text-sky-200 hover:bg-sky-500/30'
                 : 'border-slate-700/80 bg-slate-900/80 text-slate-200 hover:border-sky-500/60 hover:bg-slate-800'
@@ -227,7 +280,7 @@ export function GameHUD() {
             ) : (
               <MapIcon className="h-3.5 w-3.5 text-sky-400" />
             )}
-            <span className="hidden sm:inline">{isFirstPerson ? '1ª Persona' : 'Strategica'}</span>
+            <span className="hidden md:inline">{isFirstPerson ? '1ª Persona' : 'Strategica'}</span>
             <kbd className="rounded bg-slate-800 px-1 font-mono text-[10px] text-slate-300">V</kbd>
           </button>
 
@@ -247,10 +300,9 @@ export function GameHUD() {
           <button
             type="button"
             onClick={() => setSettingsOpen(true)}
-            className="flex items-center gap-1.5 rounded-md border border-slate-700/80 bg-slate-900/80 px-2.5 py-1 text-xs font-medium text-slate-200 transition hover:border-sky-500/60 hover:bg-slate-800"
+            className="flex items-center gap-1.5 rounded-md border border-slate-700/80 bg-slate-900/80 px-2 py-1 text-xs font-medium text-slate-200 transition hover:border-sky-500/60 hover:bg-slate-800"
           >
             <Settings className="h-3.5 w-3.5 text-sky-400" />
-            <span className="hidden sm:inline">Grafica</span>
             <span className="rounded bg-slate-800 px-1.5 text-[10px] text-sky-300">
               {presetLabel}
             </span>
@@ -305,7 +357,7 @@ export function GameHUD() {
       <BuildBar />
 
       {/* Suggerimento controlli camera in basso a sinistra */}
-      <footer className="pointer-events-none fixed bottom-3 left-4 z-20 hidden items-center gap-2 rounded-lg border border-slate-700/60 bg-slate-950/65 px-3 py-1.5 text-[11px] text-slate-300 backdrop-blur-md xl:flex">
+      <footer className="pointer-events-none fixed bottom-3 left-4 z-20 hidden items-center gap-2 rounded-lg border border-slate-700/60 bg-slate-950/65 px-3 py-1.5 text-[11px] text-slate-300 backdrop-blur-md 2xl:flex">
         <Compass className="h-3.5 w-3.5 text-sky-400" />
         {isFirstPerson ? (
           <span>

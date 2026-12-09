@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { BUILDING_ORDER } from '../config/buildings';
+import { CITY_BUILDING_ORDER, INDUSTRY_BUILDING_ORDER } from '../config/buildings';
 import { GAME_CONFIG } from '../config/gameConfig';
 import { getSpeedConfig } from '../config/resources';
 import { getTerrainHeight } from '../engine/terrain';
@@ -155,8 +155,10 @@ export function CameraRig() {
 
       if (build.buildBarOpen && !e.repeat && e.code.startsWith('Digit')) {
         const idx = Number(e.code.slice(5)) - 1;
-        if (idx >= 0 && idx < BUILDING_ORDER.length) {
-          build.selectBuilding(BUILDING_ORDER[idx]);
+        const list =
+          build.activeCategory === 'city' ? CITY_BUILDING_ORDER : INDUSTRY_BUILDING_ORDER;
+        if (idx >= 0 && idx < list.length) {
+          build.selectBuilding(list[idx]);
           return;
         }
       }
@@ -172,7 +174,8 @@ export function CameraRig() {
       }
 
       if (e.code === 'KeyF' && !e.repeat && store.cameraMode === 'first_person' && store.nearBaseHub) {
-        store.sellAllInventory();
+        const sellMult = 1 + useBuildStore.getState().cityStats.marketSellBonus;
+        store.sellAllInventory(sellMult);
         return;
       }
 

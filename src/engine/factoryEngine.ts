@@ -6,7 +6,13 @@ import {
 } from '../config/buildings';
 import { GAME_CONFIG } from '../config/gameConfig';
 import type { RawResourceType, ResourceType } from '../config/resources';
+import {
+  INITIAL_CITY_STATS,
+  computeCityStats,
+  type CityStats,
+} from './cityEngine';
 import { getTerrainHeight, getTerrainSlope, gridToWorld } from './terrain';
+import { createTrafficSimulation, type TrafficSimulationState } from './trafficEngine';
 import type { WorldNode } from './worldNodes';
 
 export const FACTORY_TICK_RATE = 20;
@@ -18,12 +24,14 @@ export interface PlacedBuilding {
   type: BuildingType;
   gx: number;
   gz: number;
+  footprint: 1 | 2;
   x: number;
   y: number;
   z: number;
   rotation: GridRotation;
   extractResource?: RawResourceType;
   nearTrees?: boolean;
+  connectedToRoad?: boolean;
   progress: number;
   inputItem: ResourceType | null;
   fuelTimer: number;
@@ -47,15 +55,23 @@ export interface PowerStats {
 }
 
 export interface FactorySimulationState {
+  /** Mappa cellKey(gx, gz) -> PlacedBuilding (edifici 2x2 occupano 4 chiavi). */
   buildings: Map<string, PlacedBuilding>;
+  /** Elenco univoco degli edifici piazzati (nessun duplicato per edifici 2x2). */
+  uniqueBuildings: PlacedBuilding[];
   beltItems: BeltItem[];
   power: PowerStats;
+  city: CityStats;
+  traffic: TrafficSimulationState;
+  taxTimer: number;
+  cityRecomputeTimer: number;
   nextItemId: number;
 }
 
 export interface FactoryTickCallbacks {
   onDeliverToBase: (resource: ResourceType) => void;
   consumeCoalFromGlobal: () => boolean;
+  onCollectTaxes: (amount: number) => void;
 }
 
 export interface PlacementValidation {
@@ -67,6 +83,20 @@ export interface PlacementValidation {
 
 export function cellKey(gx: number, gz: number): string {
   return `${gx},${gz}`;
+}
+
+/** Calcola il centro mondo (x, z) di un edificio con footprint 1x1 o 2x2 ancorato a (gx, gz). */
+export function getBuildingWorldCenter(
+  gx: number,
+  gz: number,
+  footprint: 1 | 2
+): { x: number; z: number } {
+  const base = gridToWorld(gx, gz);
+  if (footprint === 2) {
+    const halfCell = GAME_CONFIG.world.cellSize * 0.5;
+    return { x: base.x + halfCell, z: base.z + halfCell };
+  }
+  return base;
 }
 
 /** Area occupata dal Deposito Base centrale (x=0, z=0). */
@@ -83,8 +113,13 @@ export function isBaseHubIntake(gx: number, gz: number): boolean {
 export function createFactorySimulation(): FactorySimulationState {
   return {
     buildings: new Map(),
+    uniqueBuildings: [],
     beltItems: [],
     power: { demandKw: 0, supplyKw: 0, efficiency: 1 },
+    city: { ...INITIAL_CITY_STATS },
+    traffic: createTrafficSimulation(),
+    taxTimer: 0,
+    cityRecomputeTimer: 0.5,
     nextItemId: 1,
   };
 }
@@ -132,7 +167,7 @@ export function hasTreeNearby(
 }
 
 /**
- * Validazione pura del piazzamento di un edificio sulla griglia logica 2x2m.
+ * Validazione pura del piazzamento di un edificio 1x1 o 2x2 sulla griglia logica 2x2m.
  */
 export function validatePlacement(
   type: BuildingType,
@@ -141,31 +176,42 @@ export function validatePlacement(
   buildings: Map<string, PlacedBuilding>,
   worldNodes: WorldNode[]
 ): PlacementValidation {
+  const def = BUILDING_DEFS[type];
+  const fp = def.footprint;
   const res = GAME_CONFIG.world.gridResolution;
-  if (gx < 2 || gx >= res - 2 || gz < 2 || gz >= res - 2) {
+
+  if (gx < 2 || gx + fp - 1 >= res - 2 || gz < 2 || gz + fp - 1 >= res - 2) {
     return { valid: false, reason: 'Fuori dai confini edificabili' };
   }
 
-  if (buildings.has(cellKey(gx, gz))) {
-    return { valid: false, reason: 'Cella già occupata' };
+  for (let dx = 0; dx < fp; dx++) {
+    for (let dz = 0; dz < fp; dz++) {
+      const cx = gx + dx;
+      const cz = gz + dz;
+      if (buildings.has(cellKey(cx, cz))) {
+        return { valid: false, reason: 'Cella già occupata' };
+      }
+
+      const { x, z } = gridToWorld(cx, cz);
+      if (isInsideBaseHubFootprint(x, z)) {
+        return { valid: false, reason: 'Area riservata al Deposito Base' };
+      }
+
+      const y = getTerrainHeight(x, z);
+      if (y < GAME_CONFIG.world.waterLevel + 0.35) {
+        return { valid: false, reason: 'Impossibile costruire in acqua' };
+      }
+
+      if (getTerrainSlope(x, z) > 0.44) {
+        return { valid: false, reason: 'Pendio troppo ripido' };
+      }
+    }
   }
 
-  const { x, z } = gridToWorld(gx, gz);
-  if (isInsideBaseHubFootprint(x, z)) {
-    return { valid: false, reason: 'Area riservata al Deposito Base' };
-  }
-
-  const y = getTerrainHeight(x, z);
-  if (y < GAME_CONFIG.world.waterLevel + 0.35) {
-    return { valid: false, reason: 'Impossibile costruire in acqua' };
-  }
-
-  if (getTerrainSlope(x, z) > 0.44) {
-    return { valid: false, reason: 'Pendio troppo ripido' };
-  }
+  const center = getBuildingWorldCenter(gx, gz, fp);
 
   if (type === 'miner') {
-    const mineral = findNearestMineralNode(x, z, worldNodes, 5.2);
+    const mineral = findNearestMineralNode(center.x, center.z, worldNodes, 5.2);
     if (!mineral) {
       return { valid: false, reason: 'Posiziona sopra o vicino a un giacimento minerale' };
     }
@@ -173,7 +219,7 @@ export function validatePlacement(
   }
 
   if (type === 'sawmill') {
-    return { valid: true, nearTrees: hasTreeNearby(x, z, worldNodes, 7.8) };
+    return { valid: true, nearTrees: hasTreeNearby(center.x, center.z, worldNodes, 7.8) };
   }
 
   return { valid: true };
@@ -181,19 +227,20 @@ export function validatePlacement(
 
 /**
  * Passo di simulazione deterministica a timestep fisso (20 Hz).
- * Gestisce rete elettrica, avanzamento nastri con curve automatiche,
- * estrazione trivelle/segherie, fusione fornaci e scarico nel Deposito Base.
+ * Gestisce rete elettrica, città (popolazione, felicità, tasse ogni 10s, bonus industria),
+ * avanzamento nastri e produzione macchinari.
  */
 export function tickFactory(
   sim: FactorySimulationState,
   dt: number,
   callbacks: FactoryTickCallbacks
 ): void {
-  // 1. Calcolo rete elettrica (Domanda vs Offerta)
+  // 1. Calcolo rete elettrica (Domanda vs Offerta su edifici univoci)
   let demandKw = 0;
   let supplyKw = 0;
 
-  sim.buildings.forEach((b) => {
+  for (let i = 0; i < sim.uniqueBuildings.length; i++) {
+    const b = sim.uniqueBuildings[i];
     const def = BUILDING_DEFS[b.type];
     demandKw += def.powerDrawKw;
 
@@ -212,12 +259,29 @@ export function tickFactory(
         b.active = false;
       }
     }
-  });
+  }
 
   const efficiency = demandKw <= 0 ? 1 : Math.min(1, supplyKw / demandKw);
   sim.power.demandKw = demandKw;
   sim.power.supplyKw = supplyKw;
   sim.power.efficiency = efficiency;
+
+  // 2. Aggiornamento statistiche cittadine ogni 0.5s e incasso tasse ogni 10s
+  sim.cityRecomputeTimer += dt;
+  if (sim.cityRecomputeTimer >= 0.5) {
+    sim.cityRecomputeTimer = 0;
+    sim.city = computeCityStats(sim.uniqueBuildings, sim.buildings, efficiency);
+  }
+
+  if (sim.city.taxPer10s > 0) {
+    sim.taxTimer += dt;
+    if (sim.taxTimer >= 10.0) {
+      sim.taxTimer -= 10.0;
+      callbacks.onCollectTaxes(sim.city.taxPer10s);
+    }
+  } else {
+    sim.taxTimer = 0;
+  }
 
   // Mappa celle nastro attualmente occupate (max 1 oggetto per cella)
   const occupiedBeltCells = new Set<string>();
@@ -253,13 +317,12 @@ export function tickFactory(
     return false;
   };
 
-  // 2. Avanzamento oggetti sui nastri trasportatori
+  // 3. Avanzamento oggetti sui nastri trasportatori
   for (let i = sim.beltItems.length - 1; i >= 0; i--) {
     const item = sim.beltItems[i];
     const currentKey = cellKey(item.gx, item.gz);
     const belt = sim.buildings.get(currentKey);
 
-    // Se il nastro sotto l'oggetto è stato demolito, rimuovi l'oggetto
     if (!belt || belt.type !== 'conveyor') {
       occupiedBeltCells.delete(currentKey);
       sim.beltItems.splice(i, 1);
@@ -273,7 +336,6 @@ export function tickFactory(
     const nextGx = item.gx + dgx;
     const nextGz = item.gz + dgz;
 
-    // Scarico automatico nel Deposito Base
     if (isBaseHubIntake(nextGx, nextGz)) {
       callbacks.onDeliverToBase(item.resource);
       occupiedBeltCells.delete(currentKey);
@@ -304,7 +366,6 @@ export function tickFactory(
     }
   }
 
-  // Helper per espellere un prodotto dalla cella di uscita di una macchina
   const tryOutputFromBuilding = (b: PlacedBuilding, resource: ResourceType): boolean => {
     const [dgx, dgz] = rotationToDelta(b.rotation);
     const outGx = b.gx + dgx;
@@ -337,14 +398,16 @@ export function tickFactory(
     return acceptIntoMachine(target, resource);
   };
 
-  // 3. Tick macchinari produttivi (scalati con efficienza rete elettrica)
-  const effectiveDt = dt * efficiency;
+  // 4. Tick macchinari produttivi (scalati con efficienza elettrica + bonus operai/felicità)
+  const effectiveDt = dt * efficiency * sim.city.industrySpeedMultiplier;
 
-  sim.buildings.forEach((b) => {
+  for (let i = 0; i < sim.uniqueBuildings.length; i++) {
+    const b = sim.uniqueBuildings[i];
+
     if (b.type === 'miner') {
       if (!b.extractResource || efficiency <= 0) {
         b.active = false;
-        return;
+        continue;
       }
       b.active = true;
       b.progress += effectiveDt;
@@ -355,15 +418,14 @@ export function tickFactory(
           b.progress = 2.5;
         }
       }
-      return;
+      continue;
     }
 
     if (b.type === 'sawmill') {
       if (efficiency <= 0) {
         b.active = false;
-        return;
+        continue;
       }
-      // Se ha Legno in ingresso, lo trasforma in Assi di Legno (plank)
       if (b.inputItem === 'wood') {
         b.active = true;
         b.progress += effectiveDt;
@@ -376,7 +438,6 @@ export function tickFactory(
           }
         }
       } else if (b.nearTrees) {
-        // Se vicino agli alberi, taglia ed espelle Legno automaticamente
         b.active = true;
         b.progress += effectiveDt;
         if (b.progress >= 2.5) {
@@ -389,13 +450,13 @@ export function tickFactory(
       } else {
         b.active = false;
       }
-      return;
+      continue;
     }
 
     if (b.type === 'furnace') {
       if (efficiency <= 0 || !b.inputItem) {
         b.active = false;
-        return;
+        continue;
       }
       const outputRes: ResourceType | null =
         b.inputItem === 'iron'
@@ -406,7 +467,7 @@ export function tickFactory(
       if (!outputRes) {
         b.inputItem = null;
         b.active = false;
-        return;
+        continue;
       }
       b.active = true;
       b.progress += effectiveDt;
@@ -419,5 +480,5 @@ export function tickFactory(
         }
       }
     }
-  });
+  }
 }

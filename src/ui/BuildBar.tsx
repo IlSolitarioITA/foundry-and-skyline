@@ -1,9 +1,15 @@
 import {
   ArrowRight,
+  Building,
+  Building2,
   Cog,
+  Factory,
   Flame,
   Hammer,
+  Home,
+  Route,
   RotateCw,
+  Store,
   Sun,
   Trash2,
   Trees,
@@ -11,7 +17,8 @@ import {
 } from 'lucide-react';
 import {
   BUILDING_DEFS,
-  BUILDING_ORDER,
+  CITY_BUILDING_ORDER,
+  INDUSTRY_BUILDING_ORDER,
   type BuildingType,
 } from '../config/buildings';
 import { RESOURCE_DEFS, RESOURCE_ORDER } from '../config/resources';
@@ -32,20 +39,32 @@ function BuildingIcon({ type }: { type: BuildingType }) {
       return <Zap className="h-4 w-4 text-yellow-400" />;
     case 'solar_panel':
       return <Sun className="h-4 w-4 text-blue-400" />;
+    case 'road':
+      return <Route className="h-4 w-4 text-slate-300" />;
+    case 'house_small':
+      return <Home className="h-4 w-4 text-sky-300" />;
+    case 'apartment':
+      return <Building className="h-4 w-4 text-indigo-300" />;
+    case 'park':
+      return <Trees className="h-4 w-4 text-emerald-400" />;
+    case 'market':
+      return <Store className="h-4 w-4 text-amber-400" />;
   }
 }
 
 /**
- * Barra Costruzione compatta in basso nell'HUD (B per aprire/chiudere, 1-6 per selezionare,
- * R per ruotare di 90°, X per Demolire con rimborso 100%, ESC/Dx per annullare).
+ * Barra Costruzione compatta con filtro Industria / Città, scorciatoie numeriche,
+ * rotazione 90° [R] e Demolisci [X] (rimborso 100%).
  */
 export function BuildBar() {
   const buildBarOpen = useBuildStore((s) => s.buildBarOpen);
+  const activeCategory = useBuildStore((s) => s.activeCategory);
   const selectedBuilding = useBuildStore((s) => s.selectedBuilding);
   const demolishMode = useBuildStore((s) => s.demolishMode);
   const rotation = useBuildStore((s) => s.rotation);
 
   const toggleBuildBar = useBuildStore((s) => s.toggleBuildBar);
+  const setActiveCategory = useBuildStore((s) => s.setActiveCategory);
   const selectBuilding = useBuildStore((s) => s.selectBuilding);
   const toggleDemolishMode = useBuildStore((s) => s.toggleDemolishMode);
   const rotateClockwise = useBuildStore((s) => s.rotateClockwise);
@@ -83,10 +102,11 @@ export function BuildBar() {
     );
   }
 
+  const items = activeCategory === 'city' ? CITY_BUILDING_ORDER : INDUSTRY_BUILDING_ORDER;
   const activeDef = selectedBuilding ? BUILDING_DEFS[selectedBuilding] : null;
 
   return (
-    <div className="pointer-events-none fixed bottom-3 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-2">
+    <div className="pointer-events-none fixed bottom-3 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-1.5">
       {/* Ribbon contestuale edificio selezionato / modalità demolisci */}
       {(activeDef || demolishMode) && (
         <div className="pointer-events-auto flex items-center gap-3 rounded-lg border border-slate-700/80 bg-slate-950/90 px-3.5 py-1.5 text-xs text-slate-200 shadow-xl backdrop-blur-md">
@@ -94,7 +114,7 @@ export function BuildBar() {
             <>
               <Trash2 className="h-3.5 w-3.5 text-rose-400" />
               <span className="font-semibold text-rose-300">Modalità Demolisci</span>
-              <span className="text-slate-400">· Click su un edificio per rimborso 100%</span>
+              <span className="text-slate-400">· Click su qualsiasi edificio/strada per rimborso 100%</span>
             </>
           ) : (
             activeDef && (
@@ -122,9 +142,40 @@ export function BuildBar() {
         </div>
       )}
 
-      {/* Dock Costruzione */}
-      <div className="pointer-events-auto flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-950/85 p-1.5 shadow-2xl backdrop-blur-md">
-        {BUILDING_ORDER.map((type) => {
+      {/* Dock Costruzione con Tabs Industria / Città */}
+      <div className="pointer-events-auto flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-950/88 p-1.5 shadow-2xl backdrop-blur-md">
+        {/* Selettore Categoria Industria / Città */}
+        <div className="flex flex-col gap-1 pr-1">
+          <button
+            type="button"
+            onClick={() => setActiveCategory('industry')}
+            className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition ${
+              activeCategory === 'industry'
+                ? 'border-amber-400/70 bg-amber-500/20 text-amber-200'
+                : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Factory className="h-3 w-3" />
+            <span>Industria</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveCategory('city')}
+            className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition ${
+              activeCategory === 'city'
+                ? 'border-sky-400/70 bg-sky-500/20 text-sky-200'
+                : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Building2 className="h-3 w-3" />
+            <span>Città</span>
+          </button>
+        </div>
+
+        <div className="h-10 w-px bg-slate-700/70" />
+
+        {/* Pulsanti Edifici della Categoria Attiva */}
+        {items.map((type) => {
           const def = BUILDING_DEFS[type];
           const active = selectedBuilding === type;
           const affordable = canAfford(type);
@@ -149,17 +200,19 @@ export function BuildBar() {
               <BuildingIcon type={type} />
               <span className="text-[11px] font-medium leading-tight">{def.shortName}</span>
               <span className="font-mono text-[9px] text-slate-400">
-                {def.powerGenKw > 0
-                  ? `+${def.powerGenKw}kW`
-                  : def.powerDrawKw > 0
-                    ? `-${def.powerDrawKw}kW`
-                    : `$${def.cost.money}`}
+                {def.residentsCapacity > 0
+                  ? `+${def.residentsCapacity} ab`
+                  : def.powerGenKw > 0
+                    ? `+${def.powerGenKw}kW`
+                    : def.powerDrawKw > 0
+                      ? `-${def.powerDrawKw}kW`
+                      : `$${def.cost.money}`}
               </span>
             </button>
           );
         })}
 
-        <div className="mx-1 h-9 w-px bg-slate-700/70" />
+        <div className="mx-1 h-10 w-px bg-slate-700/70" />
 
         {/* Ruota 90° */}
         <button

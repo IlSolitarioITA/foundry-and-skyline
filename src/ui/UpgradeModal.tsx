@@ -22,11 +22,14 @@ import {
   type ResourceType,
   type UpgradeCost,
 } from '../config/resources';
+import { useBuildStore } from '../store/useBuildStore';
 import { useGameStore } from '../store/useGameStore';
 
 export function UpgradeModal() {
   const open = useGameStore((s) => s.upgradeModalOpen);
   const setOpen = useGameStore((s) => s.setUpgradeModalOpen);
+  const marketSellBonus = useBuildStore((s) => s.cityStats.marketSellBonus);
+  const sellMultiplier = 1 + marketSellBonus;
 
   const money = useGameStore((s) => s.money);
   const inventory = useGameStore((s) => s.inventory);
@@ -136,15 +139,15 @@ export function UpgradeModal() {
             </button>
             <button
               type="button"
-              onClick={sellAllInventory}
+              onClick={() => sellAllInventory(sellMultiplier)}
               className="flex items-center gap-1.5 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-medium text-emerald-200 transition hover:bg-emerald-500/25"
             >
               <Coins className="h-3.5 w-3.5" />
-              Vendi Zaino
+              Vendi Zaino{marketSellBonus > 0 ? ' (+15%)' : ''}
             </button>
             <button
               type="button"
-              onClick={sellAllResources}
+              onClick={() => sellAllResources(sellMultiplier)}
               className="flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-slate-700"
             >
               Vendi Tutto

@@ -126,13 +126,22 @@ export function FactoryRenderer() {
     }))
   );
 
-  // Elenco edifici non-conveyor per rendering PBR dedicato
+  // Elenco macchinari industriali (esclusi nastri, strade ed edifici cittadini)
   const machines = useMemo(() => {
     void buildingsVersion;
     const list: PlacedBuilding[] = [];
-    factorySim.buildings.forEach((b) => {
-      if (b.type !== 'conveyor') list.push(b);
-    });
+    for (let i = 0; i < factorySim.uniqueBuildings.length; i++) {
+      const b = factorySim.uniqueBuildings[i];
+      if (
+        b.type === 'miner' ||
+        b.type === 'sawmill' ||
+        b.type === 'furnace' ||
+        b.type === 'coal_generator' ||
+        b.type === 'solar_panel'
+      ) {
+        list.push(b);
+      }
+    }
     return list;
   }, [buildingsVersion]);
 
@@ -321,22 +330,24 @@ export function FactoryRenderer() {
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.08);
 
-    // 1. Simulazione fabbrica a timestep fisso 20 Hz
+    // 1. Simulazione fabbrica + città a timestep fisso 20 Hz
     simAccumRef.current += dt;
     while (simAccumRef.current >= FACTORY_FIXED_DT) {
       simAccumRef.current -= FACTORY_FIXED_DT;
       const game = useGameStore.getState();
+      const sellMult = 1 + factorySim.city.marketSellBonus;
       tickFactory(factorySim, FACTORY_FIXED_DT, {
-        onDeliverToBase: game.deliverResourceToBase,
+        onDeliverToBase: (res) => game.deliverResourceToBase(res, sellMult),
         consumeCoalFromGlobal: game.consumeCoalFromGlobal,
+        onCollectTaxes: game.collectTaxes,
       });
     }
 
-    // Sincronizza KPI energia verso HUD ogni 0.25s (solo se variati)
+    // Sincronizza KPI energia e città verso HUD ogni 0.25s (solo se variati)
     powerSyncAccumRef.current += dt;
     if (powerSyncAccumRef.current >= 0.25) {
       powerSyncAccumRef.current = 0;
-      useBuildStore.getState().syncPowerStats();
+      useBuildStore.getState().syncSimulationStats();
     }
 
     // 2. Scroll UV continuo dei nastri trasportatori

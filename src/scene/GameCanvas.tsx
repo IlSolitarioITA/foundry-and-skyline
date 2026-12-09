@@ -7,7 +7,10 @@ import { Terrain } from './Terrain';
 import { RiverWater } from './RiverWater';
 import { BaseHub } from './BaseHub';
 import { BuildGhost } from './BuildGhost';
+import { CityRenderer } from './CityRenderer';
 import { FactoryRenderer } from './FactoryRenderer';
+import { RoadRenderer } from './RoadRenderer';
+import { TrafficRenderer } from './TrafficRenderer';
 import { ResourceNodes } from './ResourceNodes';
 import { HarvestParticles } from './HarvestParticles';
 import { FirstPersonTool } from './FirstPersonTool';
@@ -38,6 +41,9 @@ export function GameCanvas() {
           <Terrain />
           <RiverWater />
           <BaseHub />
+          <RoadRenderer />
+          <CityRenderer />
+          <TrafficRenderer />
           <FactoryRenderer />
           <BuildGhost />
           <ResourceNodes />
